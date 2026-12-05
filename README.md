@@ -81,10 +81,18 @@ After building each corresponding project for `net10.0`:
 ```sh
 dotnet Release/net10.0/hexdump.dll --offset:0 --count:256 sample.bin
 dotnet Release/net10.0/peinfo.dll --imports --exports sample.dll
+dotnet Release/net10.0/peinfo.dll --dep --tree /bin/ls
 dotnet Release/net10.0/picmetadump.dll photo.jpg
 dotnet Release/net10.0/ZipIO.dll list --long archive.zip
 dotnet Release/net10.0/reged.dll --query --hive=SOFTWARE
 ```
+
+For ELF files, `--dep` lists direct dependencies and `--dep --tree` follows their
+`DT_NEEDED` entries. The tree uses `RPATH`, `RUNPATH`, `$ORIGIN`, and the usual
+Linux library directories. For local files it also consults `LD_LIBRARY_PATH`
+and the Linux loader cache when `ldconfig` is available. The analysis reads ELF
+files without running them. Unresolved libraries and previously shown paths
+are marked in the tree.
 
 For more options, use the individual tool's help, for example `peinfo --help`,
 `reged --help`, or `ZipIO add --help`. There is no shared option syntax across

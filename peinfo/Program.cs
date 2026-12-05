@@ -449,7 +449,7 @@ Options:
         }
         else if (fileData[0] == 127 && fileData.AsSpan(1, 3).SequenceEqual("ELF"u8))
         {
-            ELFViewer.ProcessELFFile(fileData, options);
+            ELFViewer.ProcessELFFile(fileData, filePath, fileExistsFunc, readAllBytesFunc, options);
             return;
         }
         else

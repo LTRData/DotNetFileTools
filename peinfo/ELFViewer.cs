@@ -1,6 +1,5 @@
 ﻿using Arsenal.ImageMounter.IO.Native;
 using LTRData.Extensions.Buffers;
-using System.Runtime.InteropServices;
 
 namespace peinfo;
 
@@ -10,6 +9,13 @@ namespace peinfo;
 public static class ELFViewer
 {
     public static void ProcessELFFile(ReadOnlyMemory<byte> fileData, Options options)
+        => ProcessELFFile(fileData, null, File.Exists, File.ReadAllBytes, options);
+
+    internal static void ProcessELFFile(ReadOnlyMemory<byte> fileData,
+                                        string? filePath,
+                                        Func<string, bool> fileExists,
+                                        Func<string, byte[]> readAllBytes,
+                                        Options options)
     {
         var reader = new ElfReader(fileData);
 
@@ -55,170 +61,139 @@ public static class ELFViewer
             Console.WriteLine($"{"Section header string table index",-35}{elf.SectionHeaderStringTableIndex}");
         }
 
-        if ((options & (Options.ShowDependencies | Options.ShowDependencyTree | Options.ShowImports | Options.IncludeDelayedImports | Options.ShowExports)) != 0)
+        if ((options & (Options.ShowDependencies | Options.ShowDependencyTree | Options.ShowImports | Options.IncludeDelayedImports | Options.ShowExports)) == 0)
         {
-            if (reader.DynamicHeader is { } dynHeader)
+            return;
+        }
+
+        var dynamicInfo = ReadDynamicInfo(fileData, reader);
+        if (options.HasFlag(Options.ShowDependencyTree))
+        {
+            var tree = new ELFDependencyTree(fileExists, readAllBytes);
+            tree.Write(filePath, dynamicInfo ?? new([], null, null, null), GetArchitecture(reader));
+        }
+        else if (dynamicInfo is not null
+                 && (options & (Options.IncludeDelayedImports | Options.ShowImports | Options.ShowDependencies)) != 0)
+        {
+            Console.WriteLine();
+            Console.WriteLine("Imported Modules:");
+
+            if (dynamicInfo.RPath is { } rpath)
             {
-                var dynSpan = fileData.Span.Slice((int)dynHeader.Offset, (int)dynHeader.Filesz);
-                var neededOffsets = new List<ulong>();
-                int step = elf.Is64 ? 16 : 8;
-
-                for (int off = 0; off + step <= dynSpan.Length; off += step)
-                {
-                    long tag = elf.Is64
-                        ? (long)ElfUInt64.Parse(dynSpan[off..], elf.IsLittleEndian)
-                        : (int)ElfUInt32.Parse(dynSpan[off..], elf.IsLittleEndian);
-
-                    ulong val = elf.Is64
-                        ? ElfUInt64.Parse(dynSpan[(off + 8)..], elf.IsLittleEndian)
-                        : ElfUInt32.Parse(dynSpan[(off + 4)..], elf.IsLittleEndian);
-
-                    if (tag == 0)
-                    {
-                        break; // DT_NULL
-                    }
-
-                    switch (tag)
-                    {
-                        case 1: neededOffsets.Add(val); break;          // DT_NEEDED
-                        case 5: break;                // DT_STRTAB (VA)
-                        case 10: break;                  // DT_STRSZ
-                        case 14: break;                 // DT_RPATH (deprecated)
-                        case 29: break;               // DT_RUNPATH
-                        case 14 + 2 /* DT_SONAME is 14? Actually DT_SONAME=14? */:
-                        default:
-                            if (tag == 14)
-                            {
-                            }
-
-                            if (tag == 14 + 1)
-                            {
-                            }
-
-                            break;
-                    }
-                }
-
-                // Correct constants
-                const long DT_NEEDED = 1;
-                const long DT_STRTAB = 5;
-                const long DT_STRSZ = 10;
-                const long DT_SONAME = 14;
-                const long DT_RPATH = 15;
-                const long DT_RUNPATH = 29;
-
-                // Re-scan with clean constants (some compilers prefer tidy switch)
-                neededOffsets.Clear();
-                ulong? runpathOff;
-                ulong? sonameOff;
-                ulong? rpathOff = runpathOff = sonameOff = null;
-                ulong dtStrTabVA = 0;
-                ulong dtStrSz = 0;
-
-                for (int off = 0; off + step <= dynSpan.Length; off += step)
-                {
-                    long tag = elf.Is64 ? (long)MemoryMarshal.Read<ElfUInt64>(dynSpan[off..]).Parse(elf.IsLittleEndian)
-                                    : (int)MemoryMarshal.Read<ElfUInt32>(dynSpan[off..]).Parse(elf.IsLittleEndian);
-                    ulong val = elf.Is64 ? MemoryMarshal.Read<ElfUInt64>(dynSpan[(off + (elf.Is64 ? 8 : 4))..]).Parse(elf.IsLittleEndian)
-                                     : MemoryMarshal.Read<ElfUInt32>(dynSpan[(off + 4)..]).Parse(elf.IsLittleEndian);
-
-                    if (tag == 0)
-                    {
-                        break;
-                    }
-
-                    if (tag == DT_NEEDED)
-                    {
-                        neededOffsets.Add(val);
-                    }
-                    else if (tag == DT_STRTAB)
-                    {
-                        dtStrTabVA = val;
-                    }
-                    else if (tag == DT_STRSZ)
-                    {
-                        dtStrSz = val;
-                    }
-                    else if (tag == DT_SONAME)
-                    {
-                        sonameOff = val;
-                    }
-                    else if (tag == DT_RPATH)
-                    {
-                        rpathOff = val;
-                    }
-                    else if (tag == DT_RUNPATH)
-                    {
-                        runpathOff = val;
-                    }
-                }
-
-                if (dtStrTabVA != 0 && dtStrSz != 0)
-                {
-                    // VA -> file offset for DT_STRTAB
-                    long strtabFile = reader.VaToFile(dtStrTabVA);
-
-                    if (strtabFile >= 0)
-                    {
-                        var strtab = fileData.Span[(int)strtabFile..];
-
-                        string? soName = sonameOff.HasValue ? strtab[(int)sonameOff.Value..].ReadNullTerminatedAsciiString() : null;
-                        string? rpath = rpathOff.HasValue ? strtab[(int)rpathOff.Value..].ReadNullTerminatedAsciiString() : null;
-                        string? runpath = runpathOff.HasValue ? strtab[(int)runpathOff.Value..].ReadNullTerminatedAsciiString() : null;
-
-                        if ((options & (Options.IncludeDelayedImports | Options.ShowImports | Options.ShowDependencies | Options.ShowDependencyTree)) != 0)
-                        {
-                            Console.WriteLine();
-                            Console.WriteLine("Imported Modules:");
-
-                            if (rpath is not null)
-                            {
-                                Console.WriteLine($"{"rpath",-35}{rpath}");
-                            }
-
-                            if (runpath is not null)
-                            {
-                                Console.WriteLine($"{"runpath",-35}{runpath}");
-                            }
-
-                            Console.WriteLine();
-
-                            Console.ForegroundColor = ConsoleColor.Cyan;
-
-                            // Read needed strings
-                            foreach (var off in neededOffsets)
-                            {
-                                var needed = strtab[(int)off..].ReadNullTerminatedAsciiString();
-                                Console.WriteLine(needed);
-                            }
-
-                            Console.ResetColor();
-
-                            if (options.HasFlag(Options.ShowDependencyTree))
-                            {
-                                Console.WriteLine("Showing full dependency tree is not yet implemented for ELF files.");
-                            }
-
-                            if ((options & (Options.IncludeDelayedImports | Options.ShowImports)) != 0)
-                            {
-                                Console.WriteLine("Showing individual imported symbols is not yet implemented for ELF files.");
-                            }
-                        }
-
-                        if (options.HasFlag(Options.ShowExports)
-                            && soName is not null)
-                        {
-                            Console.WriteLine();
-                            Console.WriteLine("Exported symbols:");
-                            Console.ForegroundColor = ConsoleColor.Cyan;
-                            Console.WriteLine(soName);
-                            Console.ResetColor();
-                            Console.WriteLine("Showing individual exported symbols is not yet implemented for ELF files.");
-                        }
-                    }
-                }
+                Console.WriteLine($"{"rpath",-35}{rpath}");
             }
+
+            if (dynamicInfo.RunPath is { } runpath)
+            {
+                Console.WriteLine($"{"runpath",-35}{runpath}");
+            }
+
+            Console.WriteLine();
+            Console.ForegroundColor = ConsoleColor.Cyan;
+
+            foreach (var needed in dynamicInfo.Needed)
+            {
+                Console.WriteLine(needed);
+            }
+
+            Console.ResetColor();
+        }
+
+        if (dynamicInfo is not null && (options & (Options.IncludeDelayedImports | Options.ShowImports)) != 0)
+        {
+            Console.WriteLine("Showing individual imported symbols is not yet implemented for ELF files.");
+        }
+
+        if (options.HasFlag(Options.ShowExports) && dynamicInfo?.Soname is { } soname)
+        {
+            Console.WriteLine();
+            Console.WriteLine("Exported symbols:");
+            Console.ForegroundColor = ConsoleColor.Cyan;
+            Console.WriteLine(soname);
+            Console.ResetColor();
+            Console.WriteLine("Showing individual exported symbols is not yet implemented for ELF files.");
         }
     }
-}
 
+    internal static (ushort Machine, bool Is64, bool IsLittleEndian) GetArchitecture(ElfReader reader)
+        => ((ushort)reader.Header.Machine, reader.Header.Is64, reader.Header.IsLittleEndian);
+
+    internal static DynamicInfo? ReadDynamicInfo(ReadOnlyMemory<byte> fileData, ElfReader reader)
+    {
+        if (reader.DynamicHeader is not { } dynamicHeader)
+        {
+            return null;
+        }
+
+        var header = reader.Header;
+        var entries = fileData.Span.Slice(checked((int)dynamicHeader.Offset), checked((int)dynamicHeader.Filesz));
+        var neededOffsets = new List<ulong>();
+        ulong stringTableAddress = 0;
+        ulong stringTableSize = 0;
+        ulong? sonameOffset = null;
+        ulong? rpathOffset = null;
+        ulong? runpathOffset = null;
+        var wordSize = header.Is64 ? 8 : 4;
+        var entrySize = wordSize * 2;
+
+        for (var offset = 0; offset <= entries.Length - entrySize; offset += entrySize)
+        {
+            var tag = ReadDynamicWord(entries[offset..], header.Is64, header.IsLittleEndian);
+            if (tag == 0) // DT_NULL
+            {
+                break;
+            }
+
+            var value = ReadDynamicWord(entries[(offset + wordSize)..], header.Is64, header.IsLittleEndian);
+            switch (tag)
+            {
+                case 1: neededOffsets.Add(value); break; // DT_NEEDED
+                case 5: stringTableAddress = value; break; // DT_STRTAB
+                case 10: stringTableSize = value; break; // DT_STRSZ
+                case 14: sonameOffset = value; break; // DT_SONAME
+                case 15: rpathOffset = value; break; // DT_RPATH
+                case 29: runpathOffset = value; break; // DT_RUNPATH
+            }
+        }
+
+        if (stringTableAddress == 0 || stringTableSize == 0)
+        {
+            return null;
+        }
+
+        var stringTableOffset = reader.VaToFile(stringTableAddress);
+        if (stringTableOffset < 0)
+        {
+            return null;
+        }
+
+        var strings = fileData.Span.Slice(checked((int)stringTableOffset), checked((int)stringTableSize));
+        var needed = new string[neededOffsets.Count];
+
+        for (var index = 0; index < needed.Length; index++)
+        {
+            needed[index] = ReadDynamicString(strings, neededOffsets[index]);
+        }
+
+        return new(needed,
+                   rpathOffset is { } rpath ? ReadDynamicString(strings, rpath) : null,
+                   runpathOffset is { } runpath ? ReadDynamicString(strings, runpath) : null,
+                   sonameOffset is { } soname ? ReadDynamicString(strings, soname) : null);
+    }
+
+    private static ulong ReadDynamicWord(ReadOnlySpan<byte> data, bool is64, bool littleEndian)
+        => is64 ? ElfUInt64.Parse(data, littleEndian) : ElfUInt32.Parse(data, littleEndian);
+
+    private static string ReadDynamicString(ReadOnlySpan<byte> table, ulong offset)
+    {
+        var value = table[checked((int)offset)..];
+        if (value.IndexOf((byte)0) < 0)
+        {
+            throw new InvalidDataException("Unterminated ELF dynamic string.");
+        }
+
+        return value.ReadNullTerminatedAsciiString();
+    }
+
+    internal sealed record DynamicInfo(string[] Needed, string? RPath, string? RunPath, string? Soname);
+}
