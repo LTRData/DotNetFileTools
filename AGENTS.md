@@ -1,0 +1,11 @@
+# DotNetFileTools agent instructions
+
+Read [README.md](README.md), [ARCHITECTURE.md](ARCHITECTURE.md), [BUILD.md](BUILD.md) and [CONTRIBUTING.md](CONTRIBUTING.md). Independent file, binary, image and archive tools; not one application or a new general-purpose library.
+
+- Keep the per-tool CLI syntax, binary/text stdout, stderr, exit behavior, encoding, and existing file-change semantics compatible. Do not impose a common command-line parser or output format across independent tools.
+- Keep disk/container/filesystem and registry parsing in DiscUtils, compression in the appropriate shared library, and raw-device integration in Arsenal Image Mounter. Fix shared defects upstream rather than copying parsers, codecs or native I/O into application projects. Coordinate package versions and validate affected consumers.
+- Treat input files, archive entries, metadata, disk images and external URLs as potentially untrusted. Verify bounds, path confinement, partial I/O, disposal, error propagation and read-only behavior. Do not execute inspected binaries; distinguish file-based PE/ELF analysis from reflection tools that load assemblies.
+- Use disposable copies for reged, VhdBlockBackup, ZIP mutation, ReplaceText, shell integration and project-file editing. Preserve VhdBlockBackup parent/blocklist identity and documented differencing workflow; never silently merge or write to an original image.
+- Preserve each project's framework list and conditional dependencies, including .NET 11 in peinfo/reged, .NET Framework and .NET Standard compatibility surfaces. Respect nullable annotations, VB Option Strict, local style and XML documentation where required. Do not introduce warnings or suppress them to pass builds.
+- Preserve PictureOnMap's original editable icon sources and compiled icon relationship; test Windows shell registration separately from metadata and map-link generation. Preserve third-party licensing distinctions, especially Arsenal Image Mounter's AGPL/commercial terms.
+- Run focused tests and builds for affected projects and relevant frameworks/platforms; record exact commands, resolved package versions, results and unavailable fixtures. Do not change versions, publishing, signing or merge PRs without explicit authorization.

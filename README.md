@@ -5,6 +5,8 @@ working with files and archives, extracting photo metadata, editing offline
 registry hives, and backing up virtual disk changes. Each tool is a separate
 project. The repository also includes the Windows desktop helper PictureOnMap.
 
+Development guidance: [AGENTS.md](AGENTS.md), [BUILD.md](BUILD.md), [CONTRIBUTING.md](CONTRIBUTING.md), [ARCHITECTURE.md](ARCHITECTURE.md).
+
 ## Tools
 
 | Tool | Purpose | Platform or usage notes |
@@ -28,8 +30,8 @@ project. The repository also includes the Windows desktop helper PictureOnMap.
 
 ## Frameworks and platforms
 
-The executable projects declare .NET 9 and .NET 10 targets. Most also target
-.NET 8; `peinfo` does not. PictureOnMap uses the corresponding
+The executable projects declare .NET 9 and .NET 10 targets. `peinfo` and `reged`
+also target .NET 11. Most also target .NET 8; `peinfo` does not. PictureOnMap uses the corresponding
 `net8.0-windows`, `net9.0-windows`, and `net10.0-windows` targets.
 
 Many projects retain .NET Framework targets ranging from 2.0 to 4.8, and some
@@ -43,7 +45,8 @@ does not establish that every operation works on every OS.
 
 ## Build and run
 
-Use a .NET 10 SDK for the current .NET 10 targets. Build individual projects to
+Use a .NET 11 SDK for the full current solution and restore graph, which includes
+.NET 11 targets in `peinfo` and `reged`. Build individual projects to
 select the tools and frameworks you need. For example, from the repository root:
 
 ```sh
