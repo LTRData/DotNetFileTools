@@ -14,7 +14,10 @@ internal sealed class ELFDependencyTree(Func<string, bool> fileExists, Func<stri
     private readonly Dictionary<string, ELFViewer.DynamicInfo?> libraries = new(StringComparer.Ordinal);
     private readonly Lazy<ILookup<string, string>> libraryCache = new(ReadLibraryCache);
 
-    public void Write(string? filePath, ELFViewer.DynamicInfo root, (ushort Machine, bool Is64, bool IsLittleEndian) architecture)
+    public void Inspect(string? filePath,
+                        ELFViewer.DynamicInfo root,
+                        (ushort Machine, bool Is64, bool IsLittleEndian) architecture,
+                        bool showTree)
     {
         filePath = string.IsNullOrEmpty(filePath) || filePath == "-" ? null : NormalizePath(filePath!);
         var rootOrigin = filePath is null ? null : Path.GetDirectoryName(filePath);
@@ -22,22 +25,25 @@ internal sealed class ELFDependencyTree(Func<string, bool> fileExists, Func<stri
             ? ExpandPaths(Environment.GetEnvironmentVariable("LD_LIBRARY_PATH"), rootOrigin, [':', ';']).ToArray()
             : [];
         string[] defaultPaths = architecture.Is64 ? ["/lib64", "/usr/lib64", "/lib", "/usr/lib"] : ["/lib", "/usr/lib"];
-        var shownPaths = new HashSet<string>(StringComparer.Ordinal);
+        var visitedPaths = new HashSet<string>(StringComparer.Ordinal);
+        var modules = new List<(string Path, ELFDynamicSymbols? Symbols)> { (filePath ?? "ELF input", root.Symbols) };
         var pending = new Stack<(string Name, string? Origin, string[] InheritedRPaths, string[] SearchPaths, int Depth)>();
 
         if (filePath is not null)
         {
-            shownPaths.Add(filePath);
+            visitedPaths.Add(filePath);
             libraries[filePath] = root;
         }
 
-        Console.WriteLine();
-        Console.WriteLine("Dependency Tree:");
-
-        if (root.Needed.Length == 0)
+        if (showTree)
         {
-            Console.WriteLine("  (no dependencies)");
-            return;
+            Console.WriteLine();
+            Console.WriteLine("Dependency Tree:");
+
+            if (root.Needed.Length == 0)
+            {
+                Console.WriteLine("  (no dependencies)");
+            }
         }
 
         AddDependencies(root, rootOrigin, [], 1);
@@ -45,22 +51,31 @@ internal sealed class ELFDependencyTree(Func<string, bool> fileExists, Func<stri
         while (pending.Count != 0)
         {
             var (name, origin, inheritedRPaths, searchPaths, depth) = pending.Pop();
-            var indent = new string(' ', depth * 2);
+            var indent = showTree ? new string(' ', depth * 2) : null;
             var (path, info) = Resolve(name, origin, searchPaths);
             if (path is null || info is null)
             {
-                Console.WriteLine($"{indent}{name} => [unresolved]");
+                if (showTree)
+                {
+                    Console.WriteLine($"{indent}{name} => [unresolved]");
+                }
                 continue;
             }
 
-            var firstVisit = shownPaths.Add(path);
-            Console.WriteLine($"{indent}{name} => {path}{(firstVisit ? "" : " [already shown]")}");
+            var firstVisit = visitedPaths.Add(path);
+            if (showTree)
+            {
+                Console.WriteLine($"{indent}{name} => {path}{(firstVisit ? "" : " [already shown]")}");
+            }
 
             if (firstVisit)
             {
+                modules.Add((path, info.Symbols));
                 AddDependencies(info, Path.GetDirectoryName(path), inheritedRPaths, depth + 1);
             }
         }
+
+        WriteMissingImports(modules, showTree);
 
         void AddDependencies(ELFViewer.DynamicInfo info, string? origin, string[] inheritedRPaths, int depth)
         {
@@ -148,8 +163,54 @@ internal sealed class ELFDependencyTree(Func<string, bool> fileExists, Func<stri
             var reader = new ElfReader(data);
             return (ushort)reader.Header.Type == 3 // ET_DYN
                    && ELFViewer.GetArchitecture(reader) == architecture
-                ? ELFViewer.ReadDynamicInfo(data, reader)
+                ? ELFViewer.ReadDynamicInfo(data, reader, readSymbols: true)
                 : null;
+        }
+    }
+
+    private static void WriteMissingImports(List<(string Path, ELFDynamicSymbols? Symbols)> modules, bool showTree)
+    {
+        var imports = showTree ? modules : modules.Take(1);
+        if (!imports.Any(module => module.Symbols?.Imports.Length > 0))
+        {
+            return;
+        }
+
+        var exports = new HashSet<ELFDynamicSymbols.Symbol>();
+        foreach (var (_, symbols) in modules)
+        {
+            if (symbols is not null)
+            {
+                exports.UnionWith(symbols.Exports);
+            }
+        }
+
+        var wroteHeading = false;
+        foreach (var (path, symbols) in imports)
+        {
+            if (symbols is null)
+            {
+                continue;
+            }
+
+            var missing = symbols.Imports.Where(symbol => !exports.Contains(symbol)).Distinct().ToArray();
+            if (missing.Length == 0)
+            {
+                continue;
+            }
+
+            if (!wroteHeading)
+            {
+                Console.WriteLine();
+                Console.WriteLine("Missing imported functions (searched resolved ELF objects):");
+                wroteHeading = true;
+            }
+
+            Console.WriteLine($"  {path}");
+            foreach (var symbol in missing)
+            {
+                Console.WriteLine($"    {symbol}");
+            }
         }
     }
 

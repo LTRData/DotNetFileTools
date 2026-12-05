@@ -66,14 +66,11 @@ public static class ELFViewer
             return;
         }
 
-        var dynamicInfo = ReadDynamicInfo(fileData, reader);
-        if (options.HasFlag(Options.ShowDependencyTree))
-        {
-            var tree = new ELFDependencyTree(fileExists, readAllBytes);
-            tree.Write(filePath, dynamicInfo ?? new([], null, null, null), GetArchitecture(reader));
-        }
-        else if (dynamicInfo is not null
-                 && (options & (Options.IncludeDelayedImports | Options.ShowImports | Options.ShowDependencies)) != 0)
+        var showTree = options.HasFlag(Options.ShowDependencyTree);
+        var checkImports = (options & (Options.ShowDependencies | Options.ShowDependencyTree)) != 0;
+        var dynamicInfo = ReadDynamicInfo(fileData, reader, checkImports);
+        if (!showTree && dynamicInfo is not null
+            && (options & (Options.IncludeDelayedImports | Options.ShowImports | Options.ShowDependencies)) != 0)
         {
             Console.WriteLine();
             Console.WriteLine("Imported Modules:");
@@ -99,6 +96,12 @@ public static class ELFViewer
             Console.ResetColor();
         }
 
+        if (showTree || (checkImports && dynamicInfo?.Symbols?.Imports.Length > 0))
+        {
+            var tree = new ELFDependencyTree(fileExists, readAllBytes);
+            tree.Inspect(filePath, dynamicInfo ?? new([], null, null, null, null), GetArchitecture(reader), showTree);
+        }
+
         if (dynamicInfo is not null && (options & (Options.IncludeDelayedImports | Options.ShowImports)) != 0)
         {
             Console.WriteLine("Showing individual imported symbols is not yet implemented for ELF files.");
@@ -118,7 +121,7 @@ public static class ELFViewer
     internal static (ushort Machine, bool Is64, bool IsLittleEndian) GetArchitecture(ElfReader reader)
         => ((ushort)reader.Header.Machine, reader.Header.Is64, reader.Header.IsLittleEndian);
 
-    internal static DynamicInfo? ReadDynamicInfo(ReadOnlyMemory<byte> fileData, ElfReader reader)
+    internal static DynamicInfo? ReadDynamicInfo(ReadOnlyMemory<byte> fileData, ElfReader reader, bool readSymbols)
     {
         if (reader.DynamicHeader is not { } dynamicHeader)
         {
@@ -128,11 +131,7 @@ public static class ELFViewer
         var header = reader.Header;
         var entries = fileData.Span.Slice(checked((int)dynamicHeader.Offset), checked((int)dynamicHeader.Filesz));
         var neededOffsets = new List<ulong>();
-        ulong stringTableAddress = 0;
-        ulong stringTableSize = 0;
-        ulong? sonameOffset = null;
-        ulong? rpathOffset = null;
-        ulong? runpathOffset = null;
+        var tags = new Dictionary<ulong, ulong>();
         var wordSize = header.Is64 ? 8 : 4;
         var entrySize = wordSize * 2;
 
@@ -145,18 +144,18 @@ public static class ELFViewer
             }
 
             var value = ReadDynamicWord(entries[(offset + wordSize)..], header.Is64, header.IsLittleEndian);
-            switch (tag)
+            if (tag == 1) // DT_NEEDED
             {
-                case 1: neededOffsets.Add(value); break; // DT_NEEDED
-                case 5: stringTableAddress = value; break; // DT_STRTAB
-                case 10: stringTableSize = value; break; // DT_STRSZ
-                case 14: sonameOffset = value; break; // DT_SONAME
-                case 15: rpathOffset = value; break; // DT_RPATH
-                case 29: runpathOffset = value; break; // DT_RUNPATH
+                neededOffsets.Add(value);
+            }
+            else
+            {
+                tags[tag] = value;
             }
         }
 
-        if (stringTableAddress == 0 || stringTableSize == 0)
+        if (!tags.TryGetValue(5, out var stringTableAddress) || !tags.TryGetValue(10, out var stringTableSize)
+            || stringTableSize == 0)
         {
             return null;
         }
@@ -176,15 +175,16 @@ public static class ELFViewer
         }
 
         return new(needed,
-                   rpathOffset is { } rpath ? ReadDynamicString(strings, rpath) : null,
-                   runpathOffset is { } runpath ? ReadDynamicString(strings, runpath) : null,
-                   sonameOffset is { } soname ? ReadDynamicString(strings, soname) : null);
+                   tags.TryGetValue(15, out var rpath) ? ReadDynamicString(strings, rpath) : null,
+                   tags.TryGetValue(29, out var runpath) ? ReadDynamicString(strings, runpath) : null,
+                   tags.TryGetValue(14, out var soname) ? ReadDynamicString(strings, soname) : null,
+                   readSymbols ? ELFDynamicSymbols.Read(fileData.Span, reader, strings, tags) : null);
     }
 
     private static ulong ReadDynamicWord(ReadOnlySpan<byte> data, bool is64, bool littleEndian)
         => is64 ? ElfUInt64.Parse(data, littleEndian) : ElfUInt32.Parse(data, littleEndian);
 
-    private static string ReadDynamicString(ReadOnlySpan<byte> table, ulong offset)
+    internal static string ReadDynamicString(ReadOnlySpan<byte> table, ulong offset)
     {
         var value = table[checked((int)offset)..];
         if (value.IndexOf((byte)0) < 0)
@@ -195,5 +195,5 @@ public static class ELFViewer
         return value.ReadNullTerminatedAsciiString();
     }
 
-    internal sealed record DynamicInfo(string[] Needed, string? RPath, string? RunPath, string? Soname);
+    internal sealed record DynamicInfo(string[] Needed, string? RPath, string? RunPath, string? Soname, ELFDynamicSymbols? Symbols);
 }

@@ -94,6 +94,12 @@ and the Linux loader cache when `ldconfig` is available. The analysis reads ELF
 files without running them. Unresolved libraries and previously shown paths
 are marked in the tree.
 
+Both dependency modes report required ELF functions that have no matching export
+in the resolved objects, including required symbol versions. `--dep` checks the
+input file's imports and `--dep --tree` also checks each resolved library. This
+uses the on-disk dependency graph, so runtime additions such as preloaded
+libraries can change the result.
+
 For more options, use the individual tool's help, for example `peinfo --help`,
 `reged --help`, or `ZipIO add --help`. There is no shared option syntax across
 all tools; each project's `Program.cs` (or `Program.vb`) contains its argument

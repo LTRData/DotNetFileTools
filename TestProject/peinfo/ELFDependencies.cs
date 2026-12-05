@@ -57,13 +57,81 @@ public class ELFDependencies
         }
     }
 
-    private static byte[] CreateElf(string[] needed, string? searchPath = null, bool useRunPath = true, ushort machine = 62)
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ReportsMissingFunctionsInDependencyModes(bool showTree)
+    {
+        const string filePath = "/bundle/app.so";
+        var root = CreateElf(["libchild.so"], "$ORIGIN/lib", symbols:
+        [
+            ("from_leaf", 0x12, 0, 0),
+            ("removed_function", 0x12, 0, 0),
+            ("optional_hook", 0x22, 0, 0),
+            ("data_object", 0x11, 0, 0),
+            ("from_root", 0x12, 0, 1),
+            ("untyped_plt_function", 0x10, 0, 0)
+        ], pltSymbol: 6);
+        var files = new Dictionary<string, byte[]>(StringComparer.Ordinal)
+        {
+            ["/bundle/lib/libchild.so"] = CreateElf(["libleaf.so"], "$ORIGIN", symbols:
+            [
+                ("child_missing", 0x12, 0, 0),
+                ("from_root", 0x12, 0, 0)
+            ]),
+            ["/bundle/lib/libleaf.so"] = CreateElf([], symbols:
+            [
+                ("from_leaf", 0x22, 3, 1), // A protected weak definition can satisfy the strong reference.
+                ("removed_function", 0x12, 2, 1) // A hidden definition from another object cannot.
+            ])
+        };
+
+        using var output = new StringWriter();
+        var previousOutput = Console.Out;
+        try
+        {
+            Console.SetOut(output);
+            var options = Options.SuppressHeaders | Options.ShowDependencies;
+            if (showTree)
+            {
+                options |= Options.ShowDependencyTree;
+            }
+
+            Program.ProcessFile(root, filePath, files.ContainsKey, path => files[path], options);
+        }
+        finally
+        {
+            Console.SetOut(previousOutput);
+        }
+
+        var lines = output.ToString().Split(Environment.NewLine);
+        Assert.Contains("Missing imported functions (searched resolved ELF objects):", lines);
+        Assert.Contains("  /bundle/app.so", lines);
+        Assert.Contains("    removed_function", lines);
+        Assert.Contains("    untyped_plt_function", lines);
+        Assert.DoesNotContain("    from_leaf", lines);
+        Assert.DoesNotContain("    from_root", lines);
+        Assert.DoesNotContain("    optional_hook", lines);
+        Assert.DoesNotContain("    data_object", lines);
+        Assert.Equal(showTree, lines.Contains("    child_missing"));
+        Assert.Equal(showTree, lines.Contains("Dependency Tree:"));
+    }
+
+    private static byte[] CreateElf(string[] needed,
+                                    string? searchPath = null,
+                                    bool useRunPath = true,
+                                    ushort machine = 62,
+                                    (string Name, byte Info, byte Visibility, ushort Section)[]? symbols = null,
+                                    int pltSymbol = 0)
     {
         // Minimal ELF64 image with PT_LOAD and PT_DYNAMIC headers and no section headers.
-        var data = new byte[1024];
+        var data = new byte[1536];
         const int loadAddress = 0x1000;
         const int dynamicOffset = 0x100;
-        const int stringOffset = 0x300;
+        const int hashOffset = 0x200;
+        const int symbolOffset = 0x240;
+        const int relocationOffset = 0x340;
+        const int stringOffset = 0x380;
         var dynamicCursor = dynamicOffset;
         var stringCursor = stringOffset + 1;
 
@@ -84,6 +152,33 @@ public class ELFDependencies
         if (searchPath is not null)
         {
             WriteEntry(useRunPath ? 29UL : 15UL, WriteString(searchPath)); // DT_RUNPATH / DT_RPATH
+        }
+
+        if (symbols is not null)
+        {
+            WriteEntry(4, loadAddress + hashOffset); // DT_HASH
+            WriteEntry(6, loadAddress + symbolOffset); // DT_SYMTAB
+            WriteEntry(11, 24); // DT_SYMENT
+            BinaryPrimitives.WriteUInt32LittleEndian(data.AsSpan(hashOffset), 1); // nbucket
+            BinaryPrimitives.WriteUInt32LittleEndian(data.AsSpan(hashOffset + 4), (uint)symbols.Length + 1); // nchain
+
+            var symbolCursor = symbolOffset + 24; // The first entry is reserved.
+            foreach (var (name, info, visibility, section) in symbols)
+            {
+                BinaryPrimitives.WriteUInt32LittleEndian(data.AsSpan(symbolCursor), (uint)WriteString(name));
+                data[symbolCursor + 4] = info;
+                data[symbolCursor + 5] = visibility;
+                BinaryPrimitives.WriteUInt16LittleEndian(data.AsSpan(symbolCursor + 6), section);
+                symbolCursor += 24;
+            }
+        }
+
+        if (pltSymbol != 0)
+        {
+            WriteEntry(23, loadAddress + relocationOffset); // DT_JMPREL
+            WriteEntry(2, 24); // DT_PLTRELSZ
+            WriteEntry(20, 7); // DT_PLTREL = DT_RELA
+            WriteWord(relocationOffset + 8, ((ulong)pltSymbol << 32) | 7); // R_X86_64_JUMP_SLOT
         }
 
         WriteEntry(5, loadAddress + stringOffset); // DT_STRTAB
