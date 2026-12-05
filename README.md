@@ -104,3 +104,11 @@ disk image. `--copy` creates a differencing image; merging it into the target is
 separate operation. The [workflow document](VhdBlockBackup/examples.txt) explains
 initial preparation, subsequent backups, and moving the metadata after a merge;
 the tool's help also documents `--validate`.
+
+## License
+
+Original source code and documentation by LTR Data are licensed under the [MIT License](LICENSE). Existing copyright notices remain applicable. Third-party code, assets, binaries and dependencies are not relicensed by this grant and retain their own terms.
+
+The `hexdump`, `peinfo` and `reged` projects reference [Arsenal Image Mounter](https://github.com/ArsenalRecon/Arsenal-Image-Mounter), which has its own AGPL v3 and alternative commercial licensing arrangements. The MIT license of this repository's original code does not change those arrangements or the terms for distributing combinations with that dependency.
+
+The Icons8-named files in `PictureOnMap/Country-16-30-40-80px/` and `PictureOnMap/icons8-country-80.ico` are excluded from the new MIT grant. Their exact original license, attribution and redistribution requirements have not been verified; check them before redistribution. Other third-party assets and dependencies retain their own terms.
