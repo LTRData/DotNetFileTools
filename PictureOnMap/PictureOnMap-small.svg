@@ -1,0 +1,32 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256">
+<title>PictureOnMap</title>
+<defs>
+<linearGradient id="landL" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#E3F3DA"/><stop offset="1" stop-color="#CFE8C3"/></linearGradient>
+<linearGradient id="landM" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#A9CFA0"/><stop offset="1" stop-color="#BEDDB3"/></linearGradient>
+<linearGradient id="landR" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#F0F9EA"/><stop offset="1" stop-color="#D8EDCD"/></linearGradient>
+<linearGradient id="water" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#6BC0F2"/><stop offset="1" stop-color="#3D97DB"/></linearGradient>
+<linearGradient id="pinFill" x1="0" y1="0" x2="0.35" y2="1"><stop offset="0" stop-color="#FF7A5C"/><stop offset="0.55" stop-color="#EE3B3F"/><stop offset="1" stop-color="#C21F36"/></linearGradient>
+<linearGradient id="dotFill" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#FFFFFF"/><stop offset="1" stop-color="#F3ECEC"/></linearGradient>
+<radialGradient id="contact" cx="0.5" cy="0.5" r="0.5"><stop offset="0" stop-color="#0B2A22" stop-opacity="0.38"/><stop offset="1" stop-color="#0B2A22" stop-opacity="0"/></radialGradient>
+<linearGradient id="creaseL" x1="0" y1="0" x2="1" y2="0" gradientUnits="objectBoundingBox"><stop offset="0.55" stop-color="#0B2A22" stop-opacity="0"/><stop offset="1" stop-color="#0B2A22" stop-opacity="0.10"/></linearGradient>
+<linearGradient id="shadeM" x1="0" y1="0" x2="1" y2="0" gradientUnits="objectBoundingBox"><stop offset="0" stop-color="#0B2A22" stop-opacity="0.22"/><stop offset="1" stop-color="#0B2A22" stop-opacity="0.08"/></linearGradient>
+<linearGradient id="creaseR" x1="0" y1="0" x2="1" y2="0" gradientUnits="objectBoundingBox"><stop offset="0" stop-color="#FFFFFF" stop-opacity="0.45"/><stop offset="0.45" stop-color="#FFFFFF" stop-opacity="0"/></linearGradient>
+<clipPath id="mapClip"><polygon points="16,116 96,84 160,116 240,84 240,216 160,248 96,216 16,248"/></clipPath>
+</defs>
+<polygon points="16,116 96,84 160,116 240,84 240,216 160,248 96,216 16,248" transform="translate(0,8)" fill="#0B2A22" fill-opacity="0.22"/>
+<polygon points="16,116 96,84 96,216 16,248" fill="url(#landL)"/>
+<polygon points="96,84 160,116 160,248 96,216" fill="url(#landM)"/>
+<polygon points="160,116 240,84 240,216 160,248" fill="url(#landR)"/>
+<g clip-path="url(#mapClip)">
+<path d="M0,184 C40,172 70,190 96,200 C124,210 140,216 176,240 L176,256 L0,256 Z" fill="url(#water)"/>
+<polygon points="16,116 96,84 96,216 16,248" fill="url(#creaseL)"/>
+<polygon points="96,84 160,116 160,248 96,216" fill="url(#shadeM)"/>
+<polygon points="160,116 240,84 240,216 160,248" fill="url(#creaseR)"/>
+</g>
+<line x1="96" y1="84" x2="96" y2="216" stroke="#3F6E60" stroke-opacity="0.55" stroke-width="6.40"/>
+<line x1="160" y1="116" x2="160" y2="248" stroke="#3F6E60" stroke-opacity="0.55" stroke-width="6.40"/>
+<polygon points="16,116 96,84 160,116 240,84 240,216 160,248 96,216 16,248" fill="none" stroke="#3F6E60" stroke-opacity="0.9" stroke-width="8" stroke-linejoin="round"/>
+<ellipse cx="128" cy="195.00" rx="37.20" ry="12.00" fill="url(#contact)"/>
+<path d="M128.00,196.00 C116.00,170.80 68.00,125.20 68.00,70.00 A60.00,60.00 0 0 1 188.00,70.00 C188.00,125.20 140.00,170.80 128.00,196.00 Z" fill="url(#pinFill)" stroke="#9C1830" stroke-opacity="0.55" stroke-width="6" stroke-linejoin="round"/>
+<circle cx="128" cy="70" r="25.20" fill="url(#dotFill)"/>
+</svg>
