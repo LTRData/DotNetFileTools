@@ -30,8 +30,9 @@ Development guidance: [AGENTS.md](AGENTS.md), [BUILD.md](BUILD.md), [CONTRIBUTIN
 
 ## Frameworks and platforms
 
-The executable projects declare .NET 9 and .NET 10 targets. `peinfo` and `reged`
-also target .NET 11. Most also target .NET 8; `peinfo` does not. PictureOnMap uses the corresponding
+All executable projects declare .NET 10 targets. `hexdump`, `netcheck`, `peinfo`,
+`reged`, `ReplaceText`, `setpkgver`, `TestAssembly`, `VhdBlockBackup` and `ZipIO`
+also target .NET 11. Most also target .NET 9 and .NET 8. PictureOnMap uses the corresponding
 `net8.0-windows`, `net9.0-windows`, and `net10.0-windows` targets.
 
 Many projects retain .NET Framework targets ranging from 2.0 to 4.8, and some
