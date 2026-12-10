@@ -388,6 +388,8 @@ public static class PEViewer
                 Console.WriteLine(moduleName);
                 Console.ResetColor();
 
+                Console.WriteLine($"    {"Ordinal",-ExportOrdinalWidth}  {"RVA",-10}  Name / Forwarder");
+
                 if (exportDir.NumberOfNames != 0)
                 {
                     var namePointers = MemoryMarshal.Cast<byte, uint>(reader.GetSectionData(exportDir.AddressOfNames).AsSpan())[..exportDir.NumberOfNames];
@@ -415,14 +417,14 @@ public static class PEViewer
                                 forwarderString = $"{Path.GetFileNameWithoutExtension(apiSetTarget)}.{forwarderString[(delimiter + 1)..]}";
                             }
 
-                            Console.WriteLine($"    (Ordinal: 0x{exportDir.Base + ordinal:X4}, Forwarded to: {forwarderString})  {name}");
+                            WriteExportRow(exportDir.Base + ordinal, null, $"{name} -> {forwarderString}");
 
                             continue;
                         }
 
                         if (options.HasFlag(Options.ShowExports))
                         {
-                            Console.WriteLine($"    (Ordinal: 0x{exportDir.Base + ordinal:X4}, RVA: 0x{functionRVA:X8})  {name}");
+                            WriteExportRow(exportDir.Base + ordinal, functionRVA, name);
                         }
                     }
                 }
@@ -449,20 +451,28 @@ public static class PEViewer
                                 forwarderString = $"{Path.GetFileNameWithoutExtension(apiSetTarget)}.{forwarderString[(delimiter + 1)..]}";
                             }
 
-                            Console.WriteLine($"    (Ordinal: 0x{exportDir.Base + i:X4}, Forwarded to: {forwarderString})");
+                            WriteExportRow(exportDir.Base + i, null, $"-> {forwarderString}");
 
                             continue;
                         }
 
                         if (options.HasFlag(Options.ShowExports))
                         {
-                            Console.WriteLine($"    (Ordinal: 0x{exportDir.Base + i:X4}, RVA: 0x{functionRVA:X8})");
+                            WriteExportRow(exportDir.Base + i, functionRVA, "-");
                         }
                     }
                 }
             }
         }
     }
+
+    private const int ExportOrdinalWidth = 11;
+
+    private static void WriteExportRow(long ordinal, int? rva, string nameOrForwarder)
+        => Console.WriteLine($"    {$"0x{ordinal:X4}",-ExportOrdinalWidth}  {(rva is int address ? $"0x{address:X8}" : "-"),-10}  {nameOrForwarder}");
+
+    private static void WriteImportRow(string ordinal, string hint, string name)
+        => Console.WriteLine($"    {ordinal,-18}  {hint,-6}  {name}");
 
     private static void ProcessImportTable(PEReader reader, ReadOnlySpan<ImageImportDescriptor> descriptors)
     {
@@ -506,6 +516,7 @@ public static class PEViewer
 
             Console.WriteLine();
             Console.ResetColor();
+            WriteImportRow("Ordinal", "Hint", "Name");
 
             var thunksData = descr.OriginalFirstThunk != 0
                 ? reader.GetSectionData((int)descr.OriginalFirstThunk).AsSpan()
@@ -524,7 +535,7 @@ public static class PEViewer
 
                     if ((func & IMAGE_ORDINAL_FLAG32) != 0)
                     {
-                        Console.WriteLine($"    Ordinal: 0x{func & ~IMAGE_ORDINAL_FLAG32:X}");
+                        WriteImportRow($"0x{func & ~IMAGE_ORDINAL_FLAG32:X}", "-", "-");
                     }
                     else
                     {
@@ -546,7 +557,7 @@ public static class PEViewer
 
                     if ((func & IMAGE_ORDINAL_FLAG64) != 0)
                     {
-                        Console.WriteLine($"    Ordinal: 0x{func & ~IMAGE_ORDINAL_FLAG64:X}");
+                        WriteImportRow($"0x{func & ~IMAGE_ORDINAL_FLAG64:X}", "-", "-");
                     }
                     else
                     {
@@ -604,6 +615,7 @@ public static class PEViewer
 
             Console.WriteLine();
             Console.ForegroundColor = ConsoleColor.DarkGray;
+            WriteImportRow("Ordinal", "Hint", "Name");
 
             var thunksData = reader.GetSectionData(descr.NameTable - addressBase).AsSpan();
 
@@ -620,7 +632,7 @@ public static class PEViewer
 
                     if ((func & IMAGE_ORDINAL_FLAG32) != 0)
                     {
-                        Console.WriteLine($"    Ordinal: 0x{func & ~IMAGE_ORDINAL_FLAG32:X}");
+                        WriteImportRow($"0x{func & ~IMAGE_ORDINAL_FLAG32:X}", "-", "-");
                     }
                     else
                     {
@@ -642,7 +654,7 @@ public static class PEViewer
 
                     if ((func & IMAGE_ORDINAL_FLAG64) != 0)
                     {
-                        Console.WriteLine($"    Ordinal: 0x{func & ~IMAGE_ORDINAL_FLAG64:X}");
+                        WriteImportRow($"0x{func & ~IMAGE_ORDINAL_FLAG64:X}", "-", "-");
                     }
                     else
                     {
@@ -661,14 +673,7 @@ public static class PEViewer
         var hint = MemoryMarshal.Read<ushort>(data);
         var name = BufferExtensions.ReadNullTerminatedAsciiString(data[2..]);
 
-        if (hint == 0)
-        {
-            Console.WriteLine($"                    {name}");
-        }
-        else
-        {
-            Console.WriteLine($"    (Hint: 0x{hint:X4})  {name}");
-        }
+        WriteImportRow("-", $"0x{hint:X4}", name);
     }
 
     public static void ProcessDependencyTree(byte[] fileData,
