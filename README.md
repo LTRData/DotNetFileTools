@@ -30,10 +30,9 @@ Development guidance: [AGENTS.md](AGENTS.md), [BUILD.md](BUILD.md), [CONTRIBUTIN
 
 ## Frameworks and platforms
 
-All executable projects declare .NET 10 targets. `hexdump`, `netcheck`, `peinfo`,
-`reged`, `ReplaceText`, `setpkgver`, `TestAssembly`, `VhdBlockBackup` and `ZipIO`
-also target .NET 11. Most also target .NET 9 and .NET 8. PictureOnMap uses the corresponding
-`net8.0-windows`, `net9.0-windows`, and `net10.0-windows` targets.
+All executable projects declare .NET 10 and .NET 11 targets. `netcheck` and
+`TestAssembly` also target .NET 8 and .NET 9. PictureOnMap uses the corresponding
+`net10.0-windows` and `net11.0-windows` targets.
 
 Many projects retain .NET Framework targets ranging from 2.0 to 4.8, and some
 also declare .NET Standard targets. Check each project file for its exact list.
