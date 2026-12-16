@@ -1,6 +1,6 @@
 # Building and verifying DotNetFileTools
 
-Use a .NET 11 SDK for the full current solution/restore graph: several executable projects declare net11.0. All executable projects declare .NET 10 targets, and most also declare .NET 9 and .NET 8 targets. Use a matching installed runtime to run the selected executable. Legacy .NET Framework reference assemblies and Windows desktop targeting components are needed for their respective targets. .NET Standard is not a standalone runtime. Use an IDE/MSBuild supporting DotNetFileTools.slnx.
+Use a .NET 11 SDK for the full current solution/restore graph: all executable projects declare .NET 10 and .NET 11 targets (with the Windows suffix for PictureOnMap). netcheck and TestAssembly also declare .NET 8 and .NET 9 targets. Use a matching installed runtime to run the selected executable. Legacy .NET Framework reference assemblies and Windows desktop targeting components are needed for their respective targets. .NET Standard is not a standalone runtime. Use an IDE/MSBuild supporting DotNetFileTools.slnx.
 
 From the repository root:
 
