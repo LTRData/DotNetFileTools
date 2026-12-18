@@ -734,6 +734,63 @@ default /* Unresolved DefaultValue for '{p.Name}': {ex.GetType().Name}: {ex.Mess
                     Write?.Invoke("final ");
                 }
 
+                if (m.MethodImplementationFlags.HasFlag(MethodImplAttributes.Synchronized))
+                {
+                    Write?.Invoke("synchronized ");
+                }
+
+                if (m.MethodImplementationFlags.HasFlag(MethodImplAttributes.NoInlining))
+                {
+                    Write?.Invoke("noinlining ");
+                }
+
+                if (m.MethodImplementationFlags.HasFlag(MethodImplAttributes.NoOptimization))
+                {
+                    Write?.Invoke("nooptimization ");
+                }
+
+                if (m.MethodImplementationFlags.HasFlag(MethodImplAttributes.PreserveSig))
+                {
+                    Write?.Invoke("preservesig ");
+                }
+
+                if (m.MethodImplementationFlags.HasFlag(MethodImplAttributes.InternalCall))
+                {
+                    Write?.Invoke("internalcall ");
+                }
+
+                if (m.MethodImplementationFlags.HasFlag(MethodImplAttributes.ForwardRef))
+                {
+                    Write?.Invoke("forwardref ");
+                }
+
+                if (m.MethodImplementationFlags.HasFlag(MethodImplAttributes.Runtime))
+                {
+                    Write?.Invoke("runtime ");
+                }
+
+                if (m.MethodImplementationFlags.HasFlag(MethodImplAttributes.Unmanaged))
+                {
+                    Write?.Invoke("unmanaged ");
+                }
+
+                if (m.MethodImplementationFlags.HasFlag(MethodImplAttributes.Managed))
+                {
+                    Write?.Invoke("managed ");
+                }
+
+                if (m.MethodImplementationFlags.HasFlag(MethodImplAttributes.NoOptimization))
+                {
+                    Write?.Invoke("nooptimization ");
+                }
+
+#if NET11_0_OR_GREATER
+                if (m.MethodImplementationFlags.HasFlag(MethodImplAttributes.Async))
+                {
+                    Write?.Invoke("async ");
+                }
+#endif
+
                 if (dllimport is not null)
                 {
                     imports ??= [];
