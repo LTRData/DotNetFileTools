@@ -10,10 +10,45 @@ using System.Reflection.Metadata;
 using System.Reflection.Metadata.Ecma335;
 using System.Reflection.PortableExecutable;
 #endif
+#if NETCOREAPP
+using System.Runtime.Loader;
+#endif
 using System.Runtime.InteropServices;
 using System.Runtime.Versioning;
 
 namespace netcheck;
+
+#if NETCOREAPP
+/// <summary>
+/// Custom AssemblyLoadContext that resolves dependencies from a base directory.
+/// </summary>
+internal class DependencyLoadContext : AssemblyLoadContext
+{
+    private readonly string _baseDirectory;
+
+    public DependencyLoadContext(string baseDirectory) : base(isCollectible: true)
+    {
+        _baseDirectory = baseDirectory ?? string.Empty;
+    }
+
+    protected override Assembly? Load(AssemblyName assemblyName)
+    {
+        string probePath = Path.Combine(_baseDirectory, assemblyName.Name + ".dll");
+        if (File.Exists(probePath))
+        {
+            return LoadFromAssemblyPath(probePath);
+        }
+
+        string exePath = Path.Combine(_baseDirectory, assemblyName.Name + ".exe");
+        if (File.Exists(exePath))
+        {
+            return LoadFromAssemblyPath(exePath);
+        }
+
+        return null;
+    }
+}
+#endif
 
 #pragma warning disable IDE0079 // Remove unnecessary suppression
 #pragma warning disable IDE0057 // Use range operator
@@ -91,44 +126,40 @@ public static class Program
         }
 
         Assembly? asm = null;
+        string? loadPath = null;
+
+        // Determine the path to load from
+        if (asmname.CodeBase is not null)
+        {
+            loadPath = asmname.CodeBase;
+        }
+        else
+        {
+            var dllName = $"{asmname.Name}.dll";
+            loadPath = Path.Combine(basepath ?? ".", dllName);
+
+            if (!File.Exists(loadPath))
+            {
+                loadPath = Path.Combine(RuntimeEnvironment.GetRuntimeDirectory(), dllName);
+            }
+        }
+
         try
         {
-            if (asmname.CodeBase is not null)
-            {
-                asm = Assembly.LoadFrom(asmname.CodeBase);
-            }
-            else
-            {
-                asm = Assembly.Load(asmname);
-            }
+#if NETCOREAPP
+            var loadContext = new DependencyLoadContext(basepath ?? ".");
+            asm = loadContext.LoadFromAssemblyPath(loadPath);
+#else
+            asm = Assembly.LoadFrom(loadPath);
+#endif
+            asmname = asm.GetName();
         }
-        catch
+        catch (Exception ex)
         {
-        }
-
-        if (asm is null)
-        {
-            try
-            {
-                var dllName = $"{asmname.Name}.dll";
-
-                var path = Path.Combine(basepath ?? ".", dllName);
-                
-                if (!File.Exists(path))
-                {
-                    path = Path.Combine(RuntimeEnvironment.GetRuntimeDirectory(), dllName);
-                }
-
-                asm = Assembly.LoadFrom(path);
-                asmname = asm.GetName();
-            }
-            catch (Exception ex)
-            {
-                Console.ForegroundColor = ConsoleColor.Yellow;
-                Console.Error.WriteLine($"Error loading {asmname}: {ex.GetBaseException().Message}");
-                Console.ResetColor();
-                return;
-            }
+            Console.ForegroundColor = ConsoleColor.Yellow;
+            Console.Error.WriteLine($"Error loading {asmname}: {ex.GetBaseException().Message}");
+            Console.ResetColor();
+            return;
         }
 
         var isFrameworkAssembly = false;
@@ -191,9 +222,12 @@ public static class Program
 
         var subindentlevel = $"{indentlevel} ";
 
+        // Get the directory of the loaded assembly to use as the base path for dependencies
+        var asmDir = Path.GetDirectoryName(asm.Location);
+
         foreach (var refasm in asm.GetReferencedAssemblies())
         {
-            DisplayDependencies(asmlist, basepath, refasm, subindentlevel, nodep, depforall);
+            DisplayDependencies(asmlist, asmDir, refasm, subindentlevel, nodep, depforall);
         }
     }
 

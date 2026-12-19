@@ -7,10 +7,61 @@ using System.Linq;
 using System.Reflection;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
+#if NETCOREAPP
+using System.Runtime.Loader;
+#endif
 using System.Text;
 using System.Threading;
 
 namespace TestAssembly;
+
+#if NETCOREAPP
+/// <summary>
+/// Custom AssemblyLoadContext that resolves dependencies from the same directory
+/// as the assembly being loaded.
+/// </summary>
+internal class DependencyLoadContext : AssemblyLoadContext
+{
+    private readonly string _assemblyDirectory;
+
+    public DependencyLoadContext(string assemblyPath) : base(isCollectible: true)
+    {
+        _assemblyDirectory = Path.GetDirectoryName(assemblyPath) ?? string.Empty;
+    }
+
+    protected override Assembly? Load(AssemblyName assemblyName)
+    {
+        // Use the default LoadContext for framework assemblies
+        // to avoid loading duplicates of core assemblies
+        string assemblyPath = ResolveAssemblyPath(assemblyName);
+        if (!string.IsNullOrEmpty(assemblyPath))
+        {
+            return LoadFromAssemblyPath(assemblyPath);
+        }
+
+        return null;
+    }
+
+    private string ResolveAssemblyPath(AssemblyName assemblyName)
+    {
+        // First, try to resolve using the dependency resolver
+        string probePath = Path.Combine(_assemblyDirectory, assemblyName.Name + ".dll");
+        if (File.Exists(probePath))
+        {
+            return probePath;
+        }
+
+        // Also check with .exe extension for executable assemblies
+        string exePath = Path.Combine(_assemblyDirectory, assemblyName.Name + ".exe");
+        if (File.Exists(exePath))
+        {
+            return exePath;
+        }
+
+        return string.Empty;
+    }
+}
+#endif
 
 public static class Program
 {
@@ -233,7 +284,14 @@ build/merge/edit operations.
 
             try
             {
+#if NETCOREAPP
+                // Create a custom load context for each assembly to properly resolve dependencies
+                var loadContext = new DependencyLoadContext(fullpath);
+                var asm = loadContext.LoadFromAssemblyPath(fullpath);
+#else
+                // Use Assembly.LoadFrom for .NET Framework and .NET Standard (fallback behavior)
                 var asm = Assembly.LoadFrom(fullpath);
+#endif
 
                 fullpath = asm.Location;
 
@@ -772,11 +830,6 @@ default /* Unresolved DefaultValue for '{p.Name}': {ex.GetType().Name}: {ex.Mess
                 if (m.MethodImplementationFlags.HasFlag(MethodImplAttributes.Unmanaged))
                 {
                     Write?.Invoke("unmanaged ");
-                }
-
-                if (m.MethodImplementationFlags.HasFlag(MethodImplAttributes.Managed))
-                {
-                    Write?.Invoke("managed ");
                 }
 
                 if (m.MethodImplementationFlags.HasFlag(MethodImplAttributes.NoOptimization))
