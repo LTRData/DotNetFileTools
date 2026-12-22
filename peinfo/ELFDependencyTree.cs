@@ -63,9 +63,10 @@ internal sealed class ELFDependencyTree(Func<string, bool> fileExists, Func<stri
             }
 
             var firstVisit = visitedPaths.Add(path);
-            if (showTree)
+
+            if (showTree && firstVisit)
             {
-                Console.WriteLine($"{indent}{name} => {path}{(firstVisit ? "" : " [already shown]")}");
+                Console.WriteLine($"{indent}{name} => {path}");
             }
 
             if (firstVisit)
