@@ -94,8 +94,8 @@ For ELF files, `--dep` lists direct dependencies and `--dep --tree` follows thei
 `DT_NEEDED` entries. The tree uses `RPATH`, `RUNPATH`, `$ORIGIN`, and the usual
 Linux library directories. For local files it also consults `LD_LIBRARY_PATH`
 and the Linux loader cache when `ldconfig` is available. The analysis reads ELF
-files without running them. Unresolved libraries and previously shown paths
-are marked in the tree.
+files without running them. Unresolved libraries are marked in the tree;
+previously shown paths are omitted.
 
 Both dependency modes report required ELF functions that have no matching export
 in the resolved objects, including required symbol versions. `--dep` checks the
