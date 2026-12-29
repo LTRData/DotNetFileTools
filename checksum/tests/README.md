@@ -56,7 +56,9 @@ the exact legacy string and code output, key diagnostics, recursive discovery,
 and missing-match diagnostics.
 
 On Windows, run the pipe tests with PowerShell 7 and an absolute executable
-or assembly path.
+or assembly path. The [GitHub Actions workflow](../../.github/workflows/checksum-windows-pipes.yml)
+runs both scripts on Windows for all four build targets. It runs the
+.NET Standard assembly with the .NET 10 runtime.
 
 ```powershell
 pwsh -File checksum/tests/verification-closed-output.ps1 dotnet C:\path\checksum.dll
