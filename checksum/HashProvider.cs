@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Reflection;
 using System.Security.Cryptography;
 using System.Text;
@@ -7,18 +8,35 @@ namespace checksum;
 
 internal sealed class HashProvider(string name, string? key) : IDisposable
 {
+    private static readonly Dictionary<string, Func<HashAlgorithm>> OptionalProviders = new(StringComparer.OrdinalIgnoreCase)
+    {
+#if NETCOREAPP
+        ["BLAKE3"] = static () => new Blake3.Blake3HashAlgorithm(),
+#endif
+#if NETCOREAPP || NETSTANDARD2_1
+        ["CRC32-ISO-HDLC"] = static () => new Crc32IsoHdlc(),
+#endif
+    };
+
     private readonly byte[]? keyBytes = string.IsNullOrEmpty(key) ? null : Encoding.UTF8.GetBytes(key!);
     private readonly object discoveryLock = new();
     private Assembly[]? cachedAssemblies;
     private Type? cachedType;
 
+    internal static IEnumerable<string> OptionalProviderNames => OptionalProviders.Keys;
+
     internal HashAlgorithm? Create()
     {
-        // Keep CryptoConfig aliases ahead of reflection, including aliases registered during an operation.
+        // Keep CryptoConfig aliases ahead of built-ins and reflection, including aliases registered during an operation.
         var algorithm = HashAlgorithm.Create(name);
         if (algorithm is not null)
         {
             return algorithm;
+        }
+
+        if (OptionalProviders.TryGetValue(name, out var factory))
+        {
+            return factory();
         }
 
         Type? providerType;
