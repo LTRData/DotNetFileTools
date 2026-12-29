@@ -249,11 +249,13 @@ checksum [-x:assembly] -l
 
     public static void PrintCheckSumForFiles(string alg, string? key, string filename_pattern, bool output_code, SearchOption search_option)
     {
+        var hasher = new FileHasher();
+
         try
         {
             if (string.IsNullOrEmpty(filename_pattern) || "-" == filename_pattern)
             {
-                PrintCheckSumForFile(alg, key, "-", output_code);
+                PrintCheckSumForFile(alg, key, "-", output_code, hasher);
             }
             else
             {
@@ -276,7 +278,7 @@ checksum [-x:assembly] -l
                         filename = filename.Substring(2);
                     }
 
-                    PrintCheckSumForFile(alg, key, filename, output_code);
+                    PrintCheckSumForFile(alg, key, filename, output_code, hasher);
                 }
 
                 if (!found)
@@ -293,7 +295,10 @@ checksum [-x:assembly] -l
         }
     }
 
-    public static void PrintCheckSumForFile(string alg, string? key, string filename, bool output_code)
+    public static void PrintCheckSumForFile(string alg, string? key, string filename, bool output_code) =>
+        PrintCheckSumForFile(alg, key, filename, output_code, new FileHasher());
+
+    private static void PrintCheckSumForFile(string alg, string? key, string filename, bool output_code, FileHasher hasher)
     {
         using var algorithm = CreateHashProvider(alg);
 
@@ -319,14 +324,11 @@ checksum [-x:assembly] -l
             return;
         }
 
-        var buffersize = algorithm.HashSize * 8192;
-
         byte[] hash;
 
         try
         {
-            using var fs = OpenFile(filename, buffersize);
-            hash = algorithm.ComputeHash(fs);
+            hash = filename == "-" ? HashStandardInput(algorithm) : hasher.HashFile(filename, algorithm);
         }
         catch (Exception ex)
         {
@@ -340,16 +342,10 @@ checksum [-x:assembly] -l
 
     }
 
-    private static Stream OpenFile(string filename, int buffersize)
+    private static byte[] HashStandardInput(HashAlgorithm algorithm)
     {
-        if ("-" == filename)
-        {
-            return Console.OpenStandardInput(buffersize);
-        }
-        else
-        {
-            return new FileStream(filename, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete, buffersize, FileOptions.SequentialScan);
-        }
+        using var stream = Console.OpenStandardInput(algorithm.HashSize * 8192);
+        return algorithm.ComputeHash(stream);
     }
 
     public static void PrintCheckSumForData(string alg, string? key, bool output_code, byte[] data)
