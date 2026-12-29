@@ -203,9 +203,9 @@ Paths are relative to the working directory. Exit codes: 0 OK, 1 file failure,
 
         foreach (var Assembly in assemblies)
         {
-            foreach (var Type in Assembly.GetTypes())
+            foreach (var Type in HashProvider.GetLoadableTypes(Assembly, out _))
             {
-                if (Type.IsClass
+                if (Type is not null && Type.IsClass
                     && !Type.IsAbstract && typeof(HashAlgorithm).IsAssignableFrom(Type)
                     && Type.GetConstructor(System.Type.EmptyTypes) is not null)
                 {

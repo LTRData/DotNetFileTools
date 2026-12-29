@@ -60,10 +60,11 @@ internal sealed class HashProvider(string name, string? key) : IDisposable
         canCache = true;
         foreach (var assembly in assemblies)
         {
-            canCache &= !assembly.IsDynamic;
-            foreach (var type in assembly.GetTypes())
+            var types = GetLoadableTypes(assembly, out var complete);
+            canCache &= !assembly.IsDynamic && complete;
+            foreach (var type in types)
             {
-                if (type.IsClass
+                if (type is not null && type.IsClass
                     && !type.IsAbstract
                     && typeof(HashAlgorithm).IsAssignableFrom(type)
                     && type.GetConstructor(Type.EmptyTypes) is not null
@@ -78,6 +79,22 @@ internal sealed class HashProvider(string name, string? key) : IDisposable
         }
 
         return null;
+    }
+
+    internal static Type?[] GetLoadableTypes(Assembly assembly, out bool complete)
+    {
+        try
+        {
+            var types = assembly.GetTypes();
+            complete = true;
+            return types;
+        }
+        catch (ReflectionTypeLoadException ex)
+        {
+            // Unavailable types may become discoverable if their dependencies load later.
+            complete = false;
+            return ex.Types;
+        }
     }
 
     private static bool SameAssemblies(Assembly[] previous, Assembly[] current)
