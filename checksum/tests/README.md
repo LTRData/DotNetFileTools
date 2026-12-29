@@ -55,6 +55,13 @@ Baseline subprocess tests captured empty argv with no output, stdin with `-`,
 the exact legacy string and code output, key diagnostics, recursive discovery,
 and missing-match diagnostics.
 
+On Linux, use the util-linux `script` command to check verification colors in
+a pseudoterminal along with redirected output and quiet mode.
+
+```bash
+bash checksum/tests/verification-colors.sh dotnet /absolute/path/checksum.dll
+```
+
 On Windows, run the pipe tests with PowerShell 7 and an absolute executable
 or assembly path. The [GitHub Actions workflow](../../.github/workflows/checksum-windows-pipes.yml)
 runs both scripts on Windows for all four build targets. It runs the

@@ -83,7 +83,10 @@ wildcards and a filename of `-` literally. Use manifests from a trusted source
 when deciding which paths to read. A digest alone cannot authenticate who
 created the manifest, and files may change while being read.
 
-Results go to stdout. Manifest diagnostics and totals go to stderr. Valid
+Results go to stdout. On an interactive terminal, the executable colors the
+status label green for `OK`, yellow for `NOT FOUND`, and red for `FAILED`
+or `ERROR`. Redirected and embedded verification output stays plain.
+Manifest diagnostics and totals go to stderr. Valid
 entries are checked even when other lines are malformed. A read or decoding
 error ends manifest input.
 

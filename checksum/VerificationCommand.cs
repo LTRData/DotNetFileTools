@@ -59,9 +59,11 @@ public static partial class Program
                 LoadHashAssemblies(assemblies);
             }
 
-            var output = processEntry ? VerificationOutput.ForStandardHandle(Console.Out, 1) : Console.Out;
-            var diagnostics = processEntry ? VerificationOutput.ForStandardHandle(Console.Error, 2) : Console.Error;
-            return new ManifestVerifier(manifests[0], quiet, output, diagnostics)
+            var outputIsTerminal = false;
+            var output = processEntry ? VerificationOutput.ForStandardHandle(Console.Out, 1, out outputIsTerminal) : Console.Out;
+            var diagnostics = processEntry ? VerificationOutput.ForStandardHandle(Console.Error, 2, out _) : Console.Error;
+            var color = outputIsTerminal && VerificationOutput.SupportsTerminalColors;
+            return new ManifestVerifier(manifests[0], quiet, output, diagnostics, color)
                 .Verify(algorithm, key, jobs);
         }
         catch (Exception ex)
