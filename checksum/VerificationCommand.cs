@@ -1,0 +1,90 @@
+using LTRData.Extensions.CommandLine;
+using System;
+using System.Collections.Generic;
+using System.Linq;
+
+namespace checksum;
+
+public static partial class Program
+{
+    private static int RunVerification(string[] commandLine, IDictionary<string, string[]> options, bool processEntry)
+    {
+        try
+        {
+            if (!options.TryGetValue("verify", out var manifests))
+            {
+                throw new ArgumentException("--quiet requires --verify.");
+            }
+
+            // The parser groups values and discards repeated bare option tokens.
+            // Count occurrences with the same parser to reject a bare option mixed with a valued one.
+            if (manifests.Length != 1 || string.IsNullOrEmpty(manifests[0])
+                || commandLine.Count(token => CommandLineParser.ParseCommandLine([token],
+                    StringComparer.OrdinalIgnoreCase).ContainsKey("verify")) != 1)
+            {
+                throw new ArgumentException("--verify requires exactly one manifest (or - for stdin).");
+            }
+
+            foreach (var option in options.Keys)
+            {
+                switch (option.ToLowerInvariant())
+                {
+                    case "verify":
+                    case "a":
+                    case "k":
+                    case "x":
+                    case "j":
+                    case "quiet":
+                        break;
+                    default:
+                        throw new ArgumentException(string.IsNullOrEmpty(option)
+                            ? "Positional arguments are incompatible with --verify."
+                            : $"Option '{option}' is incompatible with --verify.");
+                }
+            }
+
+            var quiet = options.TryGetValue("quiet", out var quietValues);
+            if (quiet && quietValues!.Length != 0)
+            {
+                throw new ArgumentException("--quiet does not take a value.");
+            }
+
+            var jobs = ParseJobs(options.TryGetValue("j", out var jobValues) ? jobValues : null)
+                ?? Math.Min(4, Math.Max(1, Environment.ProcessorCount));
+            var algorithm = options.TryGetValue("a", out var algorithms) ? algorithms.Single() : "md5";
+            var key = options.TryGetValue("k", out var keys) ? keys.SingleOrDefault() : null;
+
+            if (options.TryGetValue("x", out var assemblies))
+            {
+                LoadHashAssemblies(assemblies);
+            }
+
+            var output = processEntry ? VerificationOutput.ForStandardHandle(Console.Out, 1) : Console.Out;
+            var diagnostics = processEntry ? VerificationOutput.ForStandardHandle(Console.Error, 2) : Console.Error;
+            return new ManifestVerifier(manifests[0], quiet, output, diagnostics)
+                .Verify(algorithm, key, jobs);
+        }
+        catch (Exception ex)
+        {
+            try
+            {
+                Console.Error.WriteLine(ManifestVerifier.EscapeDisplay(ex.Message));
+            }
+            catch (Exception)
+            {
+                // There may be no writable diagnostic stream left. Preserve the verification status.
+            }
+
+            return 2;
+        }
+    }
+
+    private static void LoadHashAssemblies(string[] files)
+    {
+        foreach (var file in files)
+        {
+            var name = System.Reflection.AssemblyName.GetAssemblyName(file);
+            _ = System.Reflection.Assembly.Load(name);
+        }
+    }
+}

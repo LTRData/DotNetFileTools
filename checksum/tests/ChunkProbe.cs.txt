@@ -1,0 +1,46 @@
+using System;
+using System.Security.Cryptography;
+
+public sealed class ChunkProbeManaged : HashAlgorithm
+{
+    private byte sum;
+    private bool started;
+    private bool failOnDispose;
+
+    public ChunkProbeManaged()
+    {
+        HashSizeValue = 8;
+    }
+
+    public override void Initialize()
+    {
+        sum = 0;
+        started = false;
+    }
+
+    protected override void HashCore(byte[] input, int offset, int count)
+    {
+        if (!started && count != 0 && input[offset] == '!')
+        {
+            throw new InvalidOperationException("Injected hash update failure.");
+        }
+
+        failOnDispose |= !started && count != 0 && input[offset] == '?';
+        started |= count != 0;
+        for (var index = offset; index < offset + count; index++)
+        {
+            sum = unchecked((byte)(sum + input[index]));
+        }
+    }
+
+    protected override byte[] HashFinal() => new[] { sum };
+
+    protected override void Dispose(bool disposing)
+    {
+        base.Dispose(disposing);
+        if (disposing && failOnDispose)
+        {
+            throw new InvalidOperationException("Injected provider disposal failure.");
+        }
+    }
+}

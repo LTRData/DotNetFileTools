@@ -3,7 +3,6 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
-using System.Reflection;
 using System.Security.Cryptography;
 using System.Text;
 using System.Threading.Tasks;
@@ -12,13 +11,21 @@ using LTRData.Extensions.Formatting;
 
 namespace checksum;
 
-public static class Program
+public static partial class Program
 {
-    public static void Main(params string[] args)
+    private static readonly object OutputLock = new();
+    private static readonly object StandardInputLock = new();
+
+    public static void Main(params string[] args) => RunMain(args, processEntry: false);
+
+    internal static void RunMain(string[] args, bool processEntry)
     {
         try
         {
-            UnsafeMain(args);
+            if (RunCommand(args, processEntry) is int status)
+            {
+                Environment.ExitCode = status;
+            }
         }
         catch (Exception? ex)
         {
@@ -32,10 +39,17 @@ public static class Program
         }
     }
 
-    public static void UnsafeMain(params string[] cmdLine)
+    public static void UnsafeMain(params string[] cmdLine) => _ = RunCommand(cmdLine);
+
+    private static int? RunCommand(string[] cmdLine, bool processEntry = false)
     {
         var cmd = CommandLineParser.ParseCommandLine(cmdLine, StringComparer.OrdinalIgnoreCase);
+        if (cmd.ContainsKey("verify") || cmd.ContainsKey("quiet"))
+        {
+            return RunVerification(cmdLine, cmd, processEntry);
+        }
 
+        var jobs = ParseJobs(cmd.TryGetValue("j", out var jobValues) ? jobValues : null);
         var alg = "md5";
         string? key = null;
         var search_option = SearchOption.TopDirectoryOnly;
@@ -44,13 +58,14 @@ public static class Program
 
         foreach (var arg in cmd)
         {
+            if (arg.Key.Equals("j", StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+
             if (arg.Key.Equals("x", StringComparison.OrdinalIgnoreCase))
             {
-                foreach (var asmfile in arg.Value)
-                {
-                    var asmname = AssemblyName.GetAssemblyName(asmfile);
-                    Assembly.Load(asmname);
-                }
+                LoadHashAssemblies(arg.Value);
             }
             else if (arg.Key.Equals("l", StringComparison.OrdinalIgnoreCase))
             {
@@ -100,9 +115,18 @@ public static class Program
                         files = ["-"];
                     }
 
-                    if (files.Length == 1)
+                    if (jobs is int maxJobs)
+                    {
+                        PrintFileJobs(alg, key, files, output_code, search_option, maxJobs);
+                    }
+                    else if (files.Length == 1)
                     {
                         PrintCheckSumForFiles(alg, key, files[0], output_code, search_option);
+                    }
+                    else if (FileJobs.IsMono)
+                    {
+                        FileJobs.Run(files, files.Length,
+                            (file, _) => PrintCheckSumForFiles(alg, key, file, output_code, search_option));
                     }
                     else
                     {
@@ -118,7 +142,7 @@ Copyright (c) 2012 - 2026, Olof Lagerkvist, LTR Data.
 http://ltr-data.se/opencode.html
 
 Syntax for calculating hash of file data:
-checksum [-x:assembly] [-s] [-a:algorithm] [-k:key] file1 [file2 ...]
+checksum [-x:assembly] [-s] [-j:N] [-a:algorithm] [-k:key] file1 [file2 ...]
 
 Syntax for calculating hash of UTF8 bytes of a string:
 checksum [-x:assembly] [-s] [-a:algorithm] [-k:key] -v:string
@@ -130,6 +154,13 @@ checksum [-x:assembly] -l
 
 -s      Search subdirectories for files to hash.
 
+-j:N    Limit concurrent file jobs to N. Use 1 for serial processing.
+
+Verify a UTF-8 checksum manifest (use - for stdin):
+checksum [-x:assembly] [-a:algorithm] [-k:key] [-j:N] --verify:manifest [--quiet]
+Paths are relative to the working directory. Exit codes: 0 OK, 1 file failure,
+2 invocation or manifest error. --quiet suppresses successful records.
+
 -a      Specifies algorithm. Can be any .NET supported hashing algorithm, such
         as MD5, SHA1 or RIPEMD160.
 
@@ -140,9 +171,11 @@ checksum [-x:assembly] -l
 -l      Lists available hash algorithms.
 ");
 
-                return;
+                return null;
             }
         }
+
+        return null;
     }
 
     public static void ListHashProviders()
@@ -204,186 +237,127 @@ checksum [-x:assembly] -l
 
     public static HashAlgorithm? CreateHashProvider(string alg)
     {
-        var algorithm = HashAlgorithm.Create(alg);
-
-        if (algorithm is not null)
-        {
-            return algorithm;
-        }
-
-        Type? algType = null;
-
-        foreach (var assembly in AppDomain.CurrentDomain.GetAssemblies())
-        {
-            foreach (var type in assembly.GetTypes())
-            {
-                if (type.IsClass
-                    && !type.IsAbstract
-                    && typeof(HashAlgorithm).IsAssignableFrom(type)
-                    && type.GetConstructor(System.Type.EmptyTypes) is not null
-                    && (type.Name.Equals(alg, StringComparison.OrdinalIgnoreCase)
-                    || type.Name.Equals($"{alg}CryptoServiceProvider", StringComparison.OrdinalIgnoreCase)
-                    || type.Name.Equals($"{alg}Managed", StringComparison.OrdinalIgnoreCase)
-                    || type.Name.Equals($"{alg}Cng", StringComparison.OrdinalIgnoreCase)))
-                {
-                    algType = type;
-                    break;
-                }
-            }
-
-            if (algType is not null)
-            {
-                break;
-            }
-        }
-
-        if (algType is null)
-        {
-            return null;
-        }
-
-        algorithm = (HashAlgorithm?)Activator.CreateInstance(algType);
-
-        return algorithm;
+        using var provider = new HashProvider(alg, null);
+        return provider.Create();
     }
 
     public static void PrintCheckSumForFiles(string alg, string? key, string filename_pattern, bool output_code, SearchOption search_option)
     {
+        using var provider = new HashProvider(alg, key);
+        var hasher = new FileHasher();
+
         try
         {
             if (string.IsNullOrEmpty(filename_pattern) || "-" == filename_pattern)
             {
-                PrintCheckSumForFile(alg, key, "-", output_code);
+                PrintCheckSumForFile(provider, "-", output_code, hasher, standardInput: true);
             }
             else
             {
-                var dir = Path.GetDirectoryName(filename_pattern);
+                var dir = GetPatternDirectory(filename_pattern);
                 var filepart = Path.GetFileName(filename_pattern);
-
-                if (string.IsNullOrEmpty(dir))
-                {
-                    dir = ".";
-                }
 
                 var found = false;
 
                 foreach (var file in Directory.GetFiles(dir, filepart, search_option))
                 {
-                    var filename = file;
                     found = true;
-                    if (filename.StartsWith(@".\", StringComparison.Ordinal))
-                    {
-                        filename = filename.Substring(2);
-                    }
-
-                    PrintCheckSumForFile(alg, key, filename, output_code);
+                    var filename = GetDisplayName(file);
+                    PrintCheckSumForFile(provider, filename, output_code, hasher, filename == "-");
                 }
 
                 if (!found)
                 {
-                    Console.Error.WriteLine($"File '{filename_pattern}' not found");
+                    WriteError($"File '{filename_pattern}' not found", color: false);
                 }
             }
         }
         catch (Exception ex)
         {
-            Console.ForegroundColor = ConsoleColor.Red;
-            Console.Error.WriteLine($"{filename_pattern}: {ex.Message}");
-            Console.ResetColor();
+            WriteError($"{filename_pattern}: {ex.Message}");
         }
     }
 
     public static void PrintCheckSumForFile(string alg, string? key, string filename, bool output_code)
     {
-        using var algorithm = CreateHashProvider(alg);
+        using var provider = new HashProvider(alg, key);
+        PrintCheckSumForFile(provider, filename, output_code, new FileHasher(), filename == "-");
+    }
 
-        if (algorithm is null)
+    private static void PrintCheckSumForFile(HashProvider provider, string filename, bool output_code,
+        FileHasher hasher, bool standardInput, bool continueOnProviderError = false)
+    {
+        HashAlgorithm? configured;
+        string? error;
+        try
         {
-            Console.WriteLine($"Hash algorithm '{alg}' not supported.");
+            configured = provider.CreateConfigured(out error);
+        }
+        catch (Exception ex) when (continueOnProviderError)
+        {
+            WriteError($"Error configuring hash for '{filename}': {ex.Message}");
             return;
         }
-
-        if (algorithm is KeyedHashAlgorithm keyedAlgorithm)
-        {
-            if (string.IsNullOrEmpty(key))
-            {
-                Console.WriteLine($"Hash algorithm '{alg}' requires key.");
-                return;
-            }
-            
-            keyedAlgorithm.Key = Encoding.UTF8.GetBytes(key);
-        }
-        else if (!string.IsNullOrEmpty(key))
-        {
-            Console.WriteLine($"Hash algorithm '{alg}' does not support keyed hashing.");
-            return;
-        }
-
-        var buffersize = algorithm.HashSize * 8192;
-
-        byte[] hash;
 
         try
         {
-            using var fs = OpenFile(filename, buffersize);
-            hash = algorithm.ComputeHash(fs);
+            if (error is not null)
+            {
+                lock (OutputLock)
+                {
+                    Console.WriteLine(error);
+                }
+
+                return;
+            }
+
+            byte[] hash;
+
+            try
+            {
+                hash = standardInput ? HashStandardInput(configured!) : hasher.HashFile(filename, configured!);
+            }
+            catch (Exception ex)
+            {
+                WriteError($"Error opening or reading file '{filename}': {ex.Message}");
+                return;
+            }
+
+            PrintChecksum(hash, filename, output_code);
         }
-        catch (Exception ex)
+        finally
         {
-            Console.ForegroundColor = ConsoleColor.Red;
-            Console.Error.WriteLine($"Error opening or reading file '{filename}': {ex.Message}");
-            Console.ResetColor();
-            return;
+            try
+            {
+                configured?.Dispose();
+            }
+            catch (Exception ex) when (continueOnProviderError)
+            {
+                WriteError($"Error disposing hash for '{filename}': {ex.Message}");
+            }
         }
-
-        PrintChecksum(hash, filename, output_code);
-
     }
 
-    private static Stream OpenFile(string filename, int buffersize)
+    private static byte[] HashStandardInput(HashAlgorithm algorithm)
     {
-        if ("-" == filename)
+        lock (StandardInputLock)
         {
-            return Console.OpenStandardInput(buffersize);
-        }
-        else
-        {
-            return new FileStream(filename, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete, buffersize, FileOptions.SequentialScan);
+            using var stream = Console.OpenStandardInput(algorithm.HashSize * 8192);
+            return algorithm.ComputeHash(stream);
         }
     }
 
     public static void PrintCheckSumForData(string alg, string? key, bool output_code, byte[] data)
     {
-        using var algorithm = CreateHashProvider(alg);
-
-        if (algorithm is null)
+        using var provider = new HashProvider(alg, key);
+        using var algorithm = provider.CreateConfigured(out var error);
+        if (error is not null)
         {
-            Console.WriteLine($"Hash algorithm '{alg}' not supported.");
+            Console.WriteLine(error);
             return;
         }
 
-        if (algorithm is KeyedHashAlgorithm keyedAlgorithm)
-        {
-            if (string.IsNullOrEmpty(key))
-            {
-                Console.WriteLine($"Hash algorithm '{alg}' requires key.");
-                return;
-            }
-
-            keyedAlgorithm.Key = Encoding.UTF8.GetBytes(key);
-        }
-        else if (!string.IsNullOrEmpty(key))
-        {
-            Console.WriteLine($"Hash algorithm '{alg}' does not support keyed hashing.");
-            return;
-        }
-
-        var buffersize = algorithm.HashSize * 8192;
-
-        byte[] hash;
-
-        hash = algorithm.ComputeHash(data);
-
+        var hash = algorithm!.ComputeHash(data);
         PrintChecksum(hash, "", output_code);
     }
 
@@ -405,11 +379,25 @@ checksum [-x:assembly] -l
         {
             sb = new StringBuilder(hash.Length * 2 + 2 + filename.Length);
 
+            if (filename.IndexOf('\r') >= 0 || filename.IndexOf('\n') >= 0)
+            {
+                sb.Append('\\');
+                filename = filename.Replace("\\", "\\\\").Replace("\r", "\\r").Replace("\n", "\\n");
+            }
+
             Array.ForEach(hash, b => sb.Append(b.ToString("x2")));
 
             sb.Append(" *").Append(filename);
         }
 
-        Console.WriteLine(sb.ToString());
+        lock (OutputLock)
+        {
+            Console.WriteLine(sb.ToString());
+        }
     }
+}
+
+internal static class CommandLineEntryPoint
+{
+    private static void Main(string[] args) => Program.RunMain(args, processEntry: true);
 }

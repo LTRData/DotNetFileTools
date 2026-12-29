@@ -11,7 +11,7 @@ Development guidance: [AGENTS.md](AGENTS.md), [BUILD.md](BUILD.md), [CONTRIBUTIN
 
 | Tool | Purpose | Platform or usage notes |
 | --- | --- | --- |
-| [checksum](checksum) | Calculate hashes of files, standard input, or UTF-8 string values; supports selectable algorithms and HMAC keys. | Available algorithms depend on the runtime. Defaults to MD5; use `-a:SHA256` to select SHA-256. |
+| [checksum](checksum) | Calculate hashes of files, standard input, or UTF-8 string values, and [verify checksum manifests](checksum/README.md). | Available algorithms depend on the runtime. Defaults to MD5; use `-a:SHA256` to select SHA-256. |
 | [hexdump](hexdump) | Display hexadecimal file or stream contents, with optional offset and byte count. | Also has raw-device access paths through Arsenal Image Mounter; these depend on the OS and device permissions. |
 | [peinfo](peinfo) | Inspect PE/ELF headers and available dependency, import, and export information. Can process entries in ZIP, 7z, TAR, and CAB archives, and files inside disk/WIM images. | PE API-set resolution uses the Windows process mappings or a supplied/discovered `apisetschema.dll`. Image support comes from DiscUtils and image-provider dependencies. |
 | [netcheck](netcheck) | Display .NET assembly identities, framework information, and referenced-assembly trees. | Loads assemblies into the tool's runtime; resolution depends on available assemblies and runtime compatibility. |

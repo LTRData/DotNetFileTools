@@ -1,0 +1,91 @@
+using System;
+using System.IO;
+using System.Reflection;
+using System.Security.Cryptography;
+
+internal static class StreamProbe
+{
+    private static void Main(string[] args)
+    {
+        var type = Assembly.LoadFrom(args[0]).GetType("checksum.FileHasher", throwOnError: true);
+        var hasher = Activator.CreateInstance(type, nonPublic: true);
+        var hashStream = type.GetMethod("HashStream", BindingFlags.Instance | BindingFlags.NonPublic);
+        var bytes = new byte[2 * 1024 * 1024 + 19];
+        for (var index = 0; index < bytes.Length; index++)
+        {
+            bytes[index] = (byte)(index * 19);
+        }
+
+        using (var stream = new ShortReadStream(bytes, fail: true))
+        using (var algorithm = SHA256.Create())
+        {
+            try
+            {
+                _ = hashStream.Invoke(hasher, new object[] { stream, algorithm });
+                throw new InvalidOperationException("The read failure was ignored.");
+            }
+            catch (TargetInvocationException ex) when (ex.InnerException is IOException)
+            {
+            }
+        }
+
+        foreach (var size in new[] { bytes.Length, 0, 1, bytes.Length - 20, 2 })
+        {
+            var input = new byte[size];
+            Array.Copy(bytes, input, size);
+            using (var stream = new ShortReadStream(input, fail: false))
+            using (var algorithm = SHA256.Create())
+            using (var independent = SHA256.Create())
+            {
+                var actual = (byte[])hashStream.Invoke(hasher, new object[] { stream, algorithm });
+                var expected = independent.ComputeHash(input);
+                if (BitConverter.ToString(actual) != BitConverter.ToString(expected))
+                {
+                    throw new InvalidOperationException("Digest differed for fragmented input of size " + size);
+                }
+            }
+        }
+    }
+
+    private sealed class ShortReadStream : Stream
+    {
+        private readonly byte[] input;
+        private readonly bool fail;
+
+        internal ShortReadStream(byte[] input, bool fail)
+        {
+            this.input = input;
+            this.fail = fail;
+        }
+        private int offset;
+
+        public override bool CanRead => true;
+        public override bool CanSeek => false;
+        public override bool CanWrite => false;
+        public override long Length => throw new NotSupportedException();
+
+        public override long Position
+        {
+            get => throw new NotSupportedException();
+            set => throw new NotSupportedException();
+        }
+
+        public override int Read(byte[] buffer, int start, int count)
+        {
+            if (fail && offset > 1024)
+            {
+                throw new IOException("Injected read failure.");
+            }
+
+            var size = Math.Min(Math.Min(count, 513), input.Length - offset);
+            Array.Copy(input, offset, buffer, start, size);
+            offset += size;
+            return size;
+        }
+
+        public override void Flush() => throw new NotSupportedException();
+        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+        public override void SetLength(long value) => throw new NotSupportedException();
+        public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+    }
+}
