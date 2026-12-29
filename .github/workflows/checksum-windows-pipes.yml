@@ -1,0 +1,51 @@
+name: Checksum Windows pipe tests
+
+on:
+  pull_request:
+    paths:
+      - 'checksum/**'
+      - 'Directory.Build.props'
+      - '.github/workflows/checksum-windows-pipes.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  windows-pipes:
+    runs-on: windows-2025
+    timeout-minutes: 15
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@26b0ec14cb23fa6904739307f278c14f94c95bf1 # v5
+        with:
+          dotnet-version: |
+            10.0.x
+            11.0.x
+      - name: Build checksum
+        run: |
+          $env:LocalNuGetPath = Join-Path $env:RUNNER_TEMP 'checksum-packages'
+          New-Item -ItemType Directory -Force $env:LocalNuGetPath | Out-Null
+          dotnet build checksum/checksum.csproj -c Release "-p:PackageOutputPath=$env:LocalNuGetPath"
+      - name: Test redirected pipes
+        run: |
+          $build = Join-Path $env:GITHUB_WORKSPACE 'Release'
+          # Run the .NET Standard assembly on the .NET 10 runtime.
+          Copy-Item "$build/net10.0/checksum.runtimeconfig.json" "$build/netstandard2.1/checksum.runtimeconfig.json"
+
+          foreach ($target in 'net10.0', 'net11.0', 'net40', 'netstandard2.1') {
+              Write-Output "Testing $target"
+              if ($target -eq 'net40') {
+                  $exe = Join-Path $build "$target/checksum.exe"
+                  & ./checksum/tests/verification-closed-output.ps1 -Executable $exe
+                  & ./checksum/tests/verification-windows-pipes.ps1 -Executable $exe
+              } else {
+                  $assembly = Join-Path $build "$target/checksum.dll"
+                  & ./checksum/tests/verification-closed-output.ps1 -Executable dotnet -ToolArguments @($assembly)
+                  & ./checksum/tests/verification-windows-pipes.ps1 -Executable dotnet -AssemblyPath $assembly
+              }
+          }
