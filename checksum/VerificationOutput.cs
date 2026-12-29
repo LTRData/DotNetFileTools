@@ -8,7 +8,7 @@ using System.Threading;
 namespace checksum;
 
 /// <summary>
-/// Writes redirected verification records through the operating system's standard handles.
+/// Writes verification results to terminals and redirected standard handles.
 /// </summary>
 internal sealed class VerificationOutput(TextWriter console, int descriptor, bool windows, IntPtr handle) : TextWriter
 {
@@ -22,16 +22,64 @@ internal sealed class VerificationOutput(TextWriter console, int descriptor, boo
 
     public override Encoding Encoding => console.Encoding;
 
-    internal static TextWriter ForStandardHandle(TextWriter console, int descriptor)
+    internal static bool SupportsTerminalColors =>
+        Environment.OSVersion.Platform == PlatformID.Win32NT
+        || Environment.GetEnvironmentVariable("TERM") is { Length: > 0 } term && term != "dumb";
+
+    internal static TextWriter ForStandardHandle(TextWriter console, int descriptor, out bool isTerminal)
     {
         if (Environment.OSVersion.Platform == PlatformID.Win32NT)
         {
             var handle = GetStdHandle(descriptor == 1 ? StdOutputHandle : StdErrorHandle);
-            return GetConsoleMode(handle, out _) ? console : new VerificationOutput(console, descriptor, true, handle);
+            isTerminal = GetConsoleMode(handle, out _);
+            return isTerminal ? console : new VerificationOutput(console, descriptor, true, handle);
         }
 
+        isTerminal = IsTerminal(descriptor) == 1;
         // Mono already uses sequential descriptor writes and reports Unix pipe errors.
-        return FileJobs.IsMono || IsTerminal(descriptor) == 1 ? console : new VerificationOutput(console, descriptor, false, IntPtr.Zero);
+        return isTerminal || FileJobs.IsMono ? console : new VerificationOutput(console, descriptor, false, IntPtr.Zero);
+    }
+
+    internal static void WriteResult(TextWriter output, string filename, string status, string detail, bool color)
+    {
+        if (!color)
+        {
+            output.WriteLine($"{filename}: {status}{detail}");
+            return;
+        }
+
+        var foreground = status switch
+        {
+            "OK" => ConsoleColor.Green,
+            "NOT FOUND" => ConsoleColor.Yellow,
+            _ => ConsoleColor.Red
+        };
+        if (Environment.OSVersion.Platform != PlatformID.Win32NT)
+        {
+            // Write to stdout directly so color still works with stdin redirected on Mono.
+            var start = foreground switch
+            {
+                ConsoleColor.Green => "\u001b[92m",
+                ConsoleColor.Yellow => "\u001b[93m",
+                _ => "\u001b[91m"
+            };
+            output.WriteLine($"{filename}: {start}{status}\u001b[39m{detail}");
+            return;
+        }
+
+        var previous = Console.ForegroundColor;
+        output.Write($"{filename}: ");
+        try
+        {
+            Console.ForegroundColor = foreground;
+            output.Write(status);
+        }
+        finally
+        {
+            Console.ForegroundColor = previous;
+        }
+
+        output.WriteLine(detail);
     }
 
     public override void WriteLine(string? value)

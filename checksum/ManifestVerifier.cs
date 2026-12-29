@@ -7,7 +7,7 @@ using System.Text;
 
 namespace checksum;
 
-internal sealed class ManifestVerifier(string manifest, bool quiet, TextWriter output, TextWriter diagnostics)
+internal sealed class ManifestVerifier(string manifest, bool quiet, TextWriter output, TextWriter diagnostics, bool color)
 {
     private const int MaxLineLength = 65536;
     private readonly string workingDirectory = Directory.GetCurrentDirectory();
@@ -258,7 +258,7 @@ internal sealed class ManifestVerifier(string manifest, bool quiet, TextWriter o
             }
 
             var detail = reason is null ? "" : $" ({EscapeDisplay(reason)})";
-            output.WriteLine($"{EscapeDisplay(entry.Filename)}: {result}{detail}");
+            VerificationOutput.WriteResult(output, EscapeDisplay(entry.Filename), result, detail, color);
         }
     }
 
