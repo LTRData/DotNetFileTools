@@ -68,7 +68,9 @@ The Windows probe passes synchronous and overlapped named-pipe handles to the
 child at process creation. It checks full output after backpressure and exit
 code 2 when stdout or stderr is closed, including closing stdout during a
 write. One overlapped case disables the file object's completion event to
-exercise waiting on the individual write.
+exercise waiting on the individual write. Another case also binds the write
+handle to a parent-owned I/O completion port and verifies that the child
+leaves the port's queue empty.
 
 ## Performance
 
