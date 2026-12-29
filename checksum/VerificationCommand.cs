@@ -1,11 +1,7 @@
 using LTRData.Extensions.CommandLine;
 using System;
 using System.Collections.Generic;
-using System.IO;
 using System.Linq;
-#if NETCOREAPP
-using Microsoft.Win32.SafeHandles;
-#endif
 
 namespace checksum;
 
@@ -63,14 +59,8 @@ public static partial class Program
                 LoadHashAssemblies(assemblies);
             }
 
-            TextWriter output = Console.Out;
-            TextWriter diagnostics = Console.Error;
-#if NETCOREAPP
-            using var redirectedOutput = OpenRedirectedOutput(processEntry, Console.IsOutputRedirected, 1);
-            using var redirectedDiagnostics = OpenRedirectedOutput(processEntry, Console.IsErrorRedirected, 2);
-            output = redirectedOutput ?? output;
-            diagnostics = redirectedDiagnostics ?? diagnostics;
-#endif
+            var output = processEntry ? VerificationOutput.ForStandardHandle(Console.Out, 1) : Console.Out;
+            var diagnostics = processEntry ? VerificationOutput.ForStandardHandle(Console.Error, 2) : Console.Error;
             return new ManifestVerifier(manifests[0], quiet, output, diagnostics)
                 .Verify(algorithm, key, jobs);
         }
@@ -88,20 +78,6 @@ public static partial class Program
             return 2;
         }
     }
-
-#if NETCOREAPP
-    private static TextWriter? OpenRedirectedOutput(bool processEntry, bool redirected, int descriptor)
-    {
-        if (processEntry && redirected && !OperatingSystem.IsWindows())
-        {
-            // Modern Unix Console streams ignore EPIPE. FileStream reports it without owning the descriptor.
-            var handle = new SafeFileHandle(new IntPtr(descriptor), ownsHandle: false);
-            var stream = new FileStream(handle, FileAccess.Write, bufferSize: 1);
-            return new StreamWriter(stream, Console.OutputEncoding) { AutoFlush = true };
-        }
-        return null;
-    }
-#endif
 
     private static void LoadHashAssemblies(string[] files)
     {

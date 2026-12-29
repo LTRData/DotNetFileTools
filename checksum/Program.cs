@@ -380,6 +380,12 @@ Paths are relative to the working directory. Exit codes: 0 OK, 1 file failure,
         {
             sb = new StringBuilder(hash.Length * 2 + 2 + filename.Length);
 
+            if (filename.IndexOf('\r') >= 0 || filename.IndexOf('\n') >= 0)
+            {
+                sb.Append('\\');
+                filename = filename.Replace("\\", "\\\\").Replace("\r", "\\r").Replace("\n", "\\n");
+            }
+
             Array.ForEach(hash, b => sb.Append(b.ToString("x2")));
 
             sb.Append(" *").Append(filename);

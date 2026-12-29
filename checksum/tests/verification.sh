@@ -45,6 +45,28 @@ test ! -s actual && test ! -s error
 
 "${cmd[@]}" -a:SHA256 file > manifests/generated
 run 0 -a:SHA256 --verify:manifests/generated
+run 0 -a:SHA256 --verify:manifests/generated -j:1
+cat actual error > expected
+"${cmd[@]}" -a:SHA256 --verify:manifests/generated -j:1 > merged 2>&1
+cmp expected merged
+
+mkdir escaped
+cp file escaped/file
+cp file $'escaped/file\r'
+cp file $'escaped/back\\slash\nname'
+"${cmd[@]}" -a:SHA256 -j:1 $'escaped/file\r' $'escaped/back\\slash\nname' > manifests/escaped
+sha256sum -b $'escaped/file\r' $'escaped/back\\slash\nname' > manifests/gnu-escaped
+cmp manifests/gnu-escaped manifests/escaped
+run 0 -a:SHA256 -j:1 --verify:manifests/gnu-escaped
+rg -Fqx 'escaped/file\u000d: OK' actual
+printf changed > $'escaped/file\r'
+run 1 -a:SHA256 -j:1 --verify:manifests/escaped
+rg -Fqx 'escaped/file\u000d: FAILED' actual
+printf '%s *escaped/file\r\n' "$digest" > manifests/ambiguous
+run 2 -a:SHA256 -j:1 --verify:manifests/ambiguous
+rg -q 'ambiguous carriage return' error
+test ! -s actual
+
 printf '%s *%s/file\n%s *../file\n' "$digest" "$fixture" "$digest" > manifests/absolute
 (
     cd manifests
@@ -58,7 +80,7 @@ cmp expected actual
 printf 'bad\n' >> manifests/mixed
 run 2 -a:SHA256 --verify:manifests/mixed -j:1
 rg -q 'manifests/mixed:4:' error
-printf '%s *\n%s ?file\nG%s *file\n\\%s *file\n \n' \
+printf '%s *\n%s ?file\nG%s *file\n\\%s *file\\z\n \n' \
     "$digest" "$digest" "${digest:1}" "$digest" > manifests/malformed
 run 2 -a:SHA256 --verify:manifests/malformed
 test ! -s actual
@@ -108,6 +130,23 @@ if [[ -c /dev/full ]]; then
     status=0
     timeout 60 "${cmd[@]}" -a:SHA256 --verify:manifests/generated >actual 2>/dev/full || status=$?
     test "$status" -eq 2
+
+    truncate -s 64M stream-file
+    sha256sum -b stream-file > manifests/stream
+    mkfifo manifest.pipe
+    for source in - manifest.pipe; do
+        { cat manifests/stream; exec sleep 12; } > manifest.pipe &
+        producer=$!
+        status=0
+        if [[ $source == - ]]; then
+            timeout 6 "${cmd[@]}" -a:SHA256 -j:4 --verify:- < manifest.pipe >/dev/full 2>error || status=$?
+        else
+            timeout 6 "${cmd[@]}" -a:SHA256 -j:4 "--verify:$source" >/dev/full 2>error || status=$?
+        fi
+        kill "$producer" 2>/dev/null || true
+        wait "$producer" 2>/dev/null || true
+        test "$status" -eq 2
+    done
 fi
 status=0
 timeout 60 "${cmd[@]}" -a:SHA256 --verify:manifests/many 2>error | head -n 0 || status=$?

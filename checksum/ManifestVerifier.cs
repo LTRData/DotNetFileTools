@@ -47,7 +47,9 @@ internal sealed class ManifestVerifier(string manifest, bool quiet, TextWriter o
             _ = reader.Read();
         }
 
-        FileJobs.Run(ReadEntries(reader, digestLength), jobs, (entry, hasher) => VerifyEntry(entry, hasher, provider));
+        // A pipe producer can keep stdin open after a record. Report its result before reading again.
+        FileJobs.Run(ReadEntries(reader, digestLength), manifest == "-" || !stream.CanSeek ? 1 : jobs,
+            (entry, hasher) => VerifyEntry(entry, hasher, provider));
 
         var total = passed + mismatched + missing + errors;
         if (total == 0)
@@ -91,7 +93,8 @@ internal sealed class ManifestVerifier(string manifest, bool quiet, TextWriter o
             }
 
             lineNumber++;
-            if (character == '\n' && line.Length != 0 && line[line.Length - 1] == '\r')
+            var crlf = character == '\n' && line.Length != 0 && line[line.Length - 1] == '\r';
+            if (crlf)
             {
                 line.Length--;
             }
@@ -102,7 +105,7 @@ internal sealed class ManifestVerifier(string manifest, bool quiet, TextWriter o
             }
             else if (line.Length != 0)
             {
-                var entry = ParseEntry(line, digestLength, lineNumber);
+                var entry = ParseEntry(line, digestLength, lineNumber, crlf);
                 if (entry is not null)
                 {
                     yield return entry;
@@ -113,15 +116,11 @@ internal sealed class ManifestVerifier(string manifest, bool quiet, TextWriter o
         }
     }
 
-    private Entry? ParseEntry(StringBuilder line, int digestLength, long lineNumber)
+    private Entry? ParseEntry(StringBuilder line, int digestLength, long lineNumber, bool crlf)
     {
-        if (line[0] == '\\')
-        {
-            ReportMalformed(lineNumber, "escaped checksum entries are unsupported.");
-            return null;
-        }
-
-        var separator = digestLength * 2;
+        var escaped = line[0] == '\\';
+        var digestStart = escaped ? 1 : 0;
+        var separator = digestStart + (digestLength * 2);
         if (line.Length <= separator + 2 || line[separator] != ' '
             || (line[separator + 1] != '*' && line[separator + 1] != ' '))
         {
@@ -132,8 +131,8 @@ internal sealed class ManifestVerifier(string manifest, bool quiet, TextWriter o
         var digest = new byte[digestLength];
         for (var index = 0; index < digest.Length; index++)
         {
-            var high = HexValue(line[index * 2]);
-            var low = HexValue(line[(index * 2) + 1]);
+            var high = HexValue(line[digestStart + (index * 2)]);
+            var low = HexValue(line[digestStart + (index * 2) + 1]);
             if (high < 0 || low < 0)
             {
                 ReportMalformed(lineNumber, "digest contains a non-hexadecimal character.");
@@ -144,7 +143,75 @@ internal sealed class ManifestVerifier(string manifest, bool quiet, TextWriter o
         }
 
         var filename = line.ToString(separator + 2, line.Length - separator - 2);
+        if (escaped)
+        {
+            var decoded = UnescapeFilename(filename);
+            if (decoded is null)
+            {
+                ReportMalformed(lineNumber, "invalid filename escape.");
+                return null;
+            }
+
+            filename = decoded;
+        }
+        else if (crlf && Environment.OSVersion.Platform != PlatformID.Win32NT && HasCarriageReturnPath(filename))
+        {
+            ReportMalformed(lineNumber, "ambiguous carriage return at the end of the filename. Regenerate the manifest.");
+            return null;
+        }
+
         return new Entry(filename, digest);
+    }
+
+    private bool HasCarriageReturnPath(string filename)
+    {
+        try
+        {
+            _ = File.GetAttributes(Path.Combine(workingDirectory, filename + '\r'));
+            return true;
+        }
+        catch (FileNotFoundException)
+        {
+            return false;
+        }
+        catch (DirectoryNotFoundException)
+        {
+            return false;
+        }
+    }
+
+    private static string? UnescapeFilename(string filename)
+    {
+        var result = new StringBuilder(filename.Length);
+        for (var index = 0; index < filename.Length; index++)
+        {
+            var character = filename[index];
+            if (character == '\\')
+            {
+                if (++index == filename.Length)
+                {
+                    return null;
+                }
+
+                switch (filename[index])
+                {
+                    case 'n':
+                        character = '\n';
+                        break;
+                    case 'r':
+                        character = '\r';
+                        break;
+                    case '\\':
+                        break;
+                    default:
+                        return null;
+                }
+            }
+
+            result.Append(character);
+        }
+
+        return result.ToString();
     }
 
     private static int HexValue(char character) => character switch

@@ -52,8 +52,12 @@ checksum -a:CRC32-ISO-HDLC sample.bin
 Select the same algorithm and key used to create the manifest. Verification
 accepts one manifest, either a filename or stdin with `--verify:-`. Use
 `--help` on its own for syntax. Verification accepts `-a`, `-k`, `-x`,
-`-j` and `--quiet`. It defaults to at most four concurrent file jobs, with
-the processor count as an additional limit. `-j:1` preserves manifest order.
+`-j` and `--quiet`. Disk manifests default to at most four concurrent file
+jobs, with the processor count as an additional limit. Verification from
+stdin or a named pipe processes each entry before reading the next one,
+even with `-j:N`, so it can report an output failure while the producer
+still holds the input open.
+`-j:1` preserves manifest order.
 `--quiet` suppresses successful records and the all-success summary.
 
 Each record contains lowercase or uppercase hex, a space followed by an
@@ -61,8 +65,14 @@ asterisk or a second space, and the literal filename. Verification accepts
 UTF-8 with an optional BOM, LF and CRLF, and a final line without a newline.
 It skips empty lines and limits each line to 65,536 UTF-16 code units.
 Convert manifests from legacy console encodings or UTF-16 to UTF-8 before
-verifying. GNU escaped records, filenames containing newlines, and output
-from `-v` or `-c` are outside this format.
+verifying. A leading backslash marks a GNU-style escaped record. Inside
+its filename, `\\`, `\r` and `\n` represent a backslash, carriage return
+and newline respectively. Generation uses this form for filenames with
+carriage returns or newlines. Regenerate older manifests for these names.
+Verification reports an ambiguous unescaped CRLF record when the
+carriage-return-suffixed path also exists. Output from `-v` or `-c`
+falls outside the disk manifest format.
+[GNU checksum output modes](https://www.gnu.org/software/coreutils/manual/html_node/cksum-output-modes.html)
 
 Paths are resolved from the working directory. Absolute paths and paths
 with `..` can refer to files outside the manifest directory. Verification
@@ -73,8 +83,7 @@ created the manifest, and files may change while being read.
 
 Results go to stdout. Manifest diagnostics and totals go to stderr. Valid
 entries are checked even when other lines are malformed. A read or decoding
-error ends manifest input. As with generation, an active synchronous read of
-an unresponsive input can delay shutdown.
+error ends manifest input.
 
 | Exit code | Meaning |
 | --- | --- |
