@@ -25,7 +25,8 @@ internal sealed class VerificationOutput(TextWriter console, int descriptor, boo
             return GetConsoleMode(handle, out _) ? console : new VerificationOutput(console, descriptor, true, handle);
         }
 
-        return IsTerminal(descriptor) == 1 ? console : new VerificationOutput(console, descriptor, false, IntPtr.Zero);
+        // Mono already uses sequential descriptor writes and reports Unix pipe errors.
+        return Type.GetType("Mono.Runtime") is not null || IsTerminal(descriptor) == 1 ? console : new VerificationOutput(console, descriptor, false, IntPtr.Zero);
     }
 
     public override void WriteLine(string? value)
