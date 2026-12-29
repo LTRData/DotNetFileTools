@@ -162,7 +162,7 @@ Paths are relative to the working directory. Exit codes: 0 OK, 1 file failure,
 2 invocation or manifest error. --quiet suppresses successful records.
 
 -a      Specifies algorithm. Can be any .NET supported hashing algorithm, such
-        as MD5, SHA1 or RIPEMD160.
+        as MD5 (default) or SHA256. Use -l for available providers.
 
 -k      For HMAC shared-key hash providers, specifies secret key for checksum.
 
@@ -203,9 +203,9 @@ Paths are relative to the working directory. Exit codes: 0 OK, 1 file failure,
 
         foreach (var Assembly in assemblies)
         {
-            foreach (var Type in Assembly.GetTypes())
+            foreach (var Type in HashProvider.GetLoadableTypes(Assembly, out _))
             {
-                if (Type.IsClass
+                if (Type is not null && Type.IsClass
                     && !Type.IsAbstract && typeof(HashAlgorithm).IsAssignableFrom(Type)
                     && Type.GetConstructor(System.Type.EmptyTypes) is not null)
                 {
@@ -229,6 +229,14 @@ Paths are relative to the working directory. Exit codes: 0 OK, 1 file failure,
                         List.Add(name);
                     }
                 }
+            }
+        }
+
+        foreach (var name in HashProvider.OptionalProviderNames)
+        {
+            if (!List.Contains(name, StringComparer.OrdinalIgnoreCase))
+            {
+                List.Add(name);
             }
         }
 

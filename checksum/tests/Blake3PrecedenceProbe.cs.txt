@@ -1,0 +1,51 @@
+using System;
+using System.Reflection;
+using System.Security.Cryptography;
+
+if (args is ["alias", _])
+{
+    CryptoConfig.AddAlgorithm(typeof(ChecksumAlias), "BLAKE3");
+}
+
+using var provider = checksum.Program.CreateHashProvider("BLAKE3");
+var expected = args[0] == "alias" ? typeof(ChecksumAlias) : typeof(Blake3Managed);
+if (provider?.GetType() != expected)
+{
+    Console.Error.WriteLine($"Expected {expected.Name}, selected {provider?.GetType().FullName}.");
+    return 1;
+}
+
+var plugin = Assembly.GetExecutingAssembly().Location;
+checksum.Program.Main($"-x:{plugin}", "-a:BLAKE3", "-j:1", $"--verify:{args[1]}", "--quiet");
+return Environment.ExitCode;
+
+public class Blake3Managed : HashAlgorithm
+{
+    private readonly IncrementalHash hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+
+    public Blake3Managed()
+    {
+        HashSizeValue = 256;
+    }
+
+    public override void Initialize() => _ = hash.GetHashAndReset();
+
+    protected override void HashCore(byte[] input, int offset, int count) =>
+        hash.AppendData(input, offset, count);
+
+    protected override byte[] HashFinal() => hash.GetHashAndReset();
+
+    protected override void Dispose(bool disposing)
+    {
+        if (disposing)
+        {
+            hash.Dispose();
+        }
+
+        base.Dispose(disposing);
+    }
+}
+
+public sealed class ChecksumAlias : Blake3Managed
+{
+}

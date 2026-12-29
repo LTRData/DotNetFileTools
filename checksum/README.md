@@ -24,6 +24,31 @@ treats a positional `-` as stdin and processes each stdin reference serially.
 Each active worker uses up to one application read buffer plus its stream
 and hash provider state.
 
+## Optional algorithms
+
+Use `-l` to list providers available on the current runtime. The bundled
+opt-in providers use the following names and targets. CryptoConfig aliases
+and matching providers in loaded assemblies take precedence over the
+bundled providers.
+
+| Algorithm | `-a` value | Targets |
+| --- | --- | --- |
+| Unkeyed BLAKE3, 256-bit output | `BLAKE3` | .NET 10 and .NET 11 |
+| CRC-32/ISO-HDLC | `CRC32-ISO-HDLC` | .NET 10, .NET 11, and .NET Standard 2.1 |
+
+BLAKE3 uses the [managed Blake3 package](https://www.nuget.org/packages/Blake3/3.0.2)
+and one hash worker per file. CRC-32/ISO-HDLC uses [System.IO.Hashing](https://www.nuget.org/packages/System.IO.Hashing/10.0.1)
+and prints the numeric checksum as eight lowercase hex digits. For
+example, the ASCII bytes `123456789` produce `cbf43926`. Use CRC for
+accidental corruption checks. Both providers use the regular checksum
+record format and take no key.
+
+```sh
+checksum -a:BLAKE3 sample.bin > checksums.txt
+checksum -a:BLAKE3 --verify:checksums.txt
+checksum -a:CRC32-ISO-HDLC sample.bin
+```
+
 ## Verify manifests
 
 Select the same algorithm and key used to create the manifest. Verification

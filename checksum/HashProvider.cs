@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Reflection;
 using System.Security.Cryptography;
 using System.Text;
@@ -7,20 +8,33 @@ namespace checksum;
 
 internal sealed class HashProvider(string name, string? key) : IDisposable
 {
+    private static readonly Dictionary<string, Func<HashAlgorithm>> OptionalProviders = new(StringComparer.OrdinalIgnoreCase)
+    {
+#if NETCOREAPP
+        ["BLAKE3"] = static () => new Blake3.Blake3HashAlgorithm(),
+#endif
+#if NETCOREAPP || NETSTANDARD2_1
+        ["CRC32-ISO-HDLC"] = static () => new Crc32IsoHdlc(),
+#endif
+    };
+
     private readonly byte[]? keyBytes = string.IsNullOrEmpty(key) ? null : Encoding.UTF8.GetBytes(key!);
     private readonly object discoveryLock = new();
     private Assembly[]? cachedAssemblies;
     private Type? cachedType;
 
+    internal static IEnumerable<string> OptionalProviderNames => OptionalProviders.Keys;
+
     internal HashAlgorithm? Create()
     {
-        // Keep CryptoConfig aliases ahead of reflection, including aliases registered during an operation.
+        // Keep CryptoConfig aliases first, including aliases registered during an operation.
         var algorithm = HashAlgorithm.Create(name);
         if (algorithm is not null)
         {
             return algorithm;
         }
 
+        _ = OptionalProviders.TryGetValue(name, out var factory);
         Type? providerType;
         lock (discoveryLock)
         {
@@ -31,24 +45,26 @@ internal sealed class HashProvider(string name, string? key) : IDisposable
             }
             else
             {
-                cachedAssemblies = null;
-                cachedType = null;
-                providerType = FindType(assemblies);
+                providerType = FindType(assemblies, out var canCache);
+                cachedType = providerType;
+                // Cache a built-in fallback, but keep searching for names that have no provider.
+                cachedAssemblies = canCache && (providerType is not null || factory is not null) ? assemblies : null;
             }
         }
 
-        return providerType is null ? null : (HashAlgorithm?)Activator.CreateInstance(providerType);
+        return providerType is null ? factory?.Invoke() : (HashAlgorithm?)Activator.CreateInstance(providerType);
     }
 
-    private Type? FindType(Assembly[] assemblies)
+    private Type? FindType(Assembly[] assemblies, out bool canCache)
     {
-        var canCache = true;
+        canCache = true;
         foreach (var assembly in assemblies)
         {
-            canCache &= !assembly.IsDynamic;
-            foreach (var type in assembly.GetTypes())
+            var types = GetLoadableTypes(assembly, out var complete);
+            canCache &= !assembly.IsDynamic && complete;
+            foreach (var type in types)
             {
-                if (type.IsClass
+                if (type is not null && type.IsClass
                     && !type.IsAbstract
                     && typeof(HashAlgorithm).IsAssignableFrom(type)
                     && type.GetConstructor(Type.EmptyTypes) is not null
@@ -57,18 +73,28 @@ internal sealed class HashProvider(string name, string? key) : IDisposable
                         || type.Name.Equals($"{name}Managed", StringComparison.OrdinalIgnoreCase)
                         || type.Name.Equals($"{name}Cng", StringComparison.OrdinalIgnoreCase)))
                 {
-                    if (canCache)
-                    {
-                        cachedType = type;
-                        cachedAssemblies = assemblies;
-                    }
-
                     return type;
                 }
             }
         }
 
         return null;
+    }
+
+    internal static Type?[] GetLoadableTypes(Assembly assembly, out bool complete)
+    {
+        try
+        {
+            var types = assembly.GetTypes();
+            complete = true;
+            return types;
+        }
+        catch (ReflectionTypeLoadException ex)
+        {
+            // Unavailable types may become discoverable if their dependencies load later.
+            complete = false;
+            return ex.Types;
+        }
     }
 
     private static bool SameAssemblies(Assembly[] previous, Assembly[] current)
