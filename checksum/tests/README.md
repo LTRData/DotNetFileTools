@@ -67,7 +67,10 @@ pwsh -File checksum/tests/verification-windows-pipes.ps1 -Executable C:\path\che
 The Windows probe passes synchronous and overlapped named-pipe handles to the
 child at process creation. It checks full output after backpressure and exit
 code 2 when stdout or stderr is closed, including closing stdout during a
-write. One overlapped case disables the file object's completion event to
+write. For that case, checksum verifies one entry on its initial thread and
+emits a result larger than the pipe buffer. The probe peeks without consuming
+data and confirms pending I/O on that thread before closing the reader.
+One overlapped case disables the file object's completion event to
 exercise waiting on the individual write. Another case also binds the write
 handle to a parent-owned I/O completion port and verifies that the child
 leaves the port's queue empty.
