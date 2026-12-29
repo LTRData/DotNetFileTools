@@ -62,6 +62,11 @@ Results go to stdout. Manifest diagnostics and totals go to stderr. Valid
 entries are checked even when other lines are malformed. A read or decoding
 error ends manifest input.
 
+The executable checks writes to redirected standard handles. Embedded
+calls to `Program.Main` or `Program.UnsafeMain` use the host's configured
+`Console.Out` and `Console.Error` writers. An embedded writer can report
+an output failure by throwing.
+
 | Exit code | Meaning |
 | --- | --- |
 | 0 | At least one entry was checked and every entry verified. |

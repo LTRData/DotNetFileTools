@@ -1,0 +1,25 @@
+using System;
+using System.IO;
+
+using var output = new StringWriter();
+using var diagnostics = new StringWriter();
+Console.SetOut(output);
+Console.SetError(diagnostics);
+
+checksum.Program.Main("-j:1", "--verify:manifest");
+if (Environment.ExitCode != 0
+    || output.ToString() != $"file: OK{Environment.NewLine}"
+    || !diagnostics.ToString().Contains("Verified 1 entries: 1 OK", StringComparison.Ordinal))
+{
+    return 1;
+}
+
+output.GetStringBuilder().Clear();
+diagnostics.GetStringBuilder().Clear();
+checksum.Program.Main("-j:1", "--verify:missing");
+if (Environment.ExitCode != 2 || output.ToString().Length != 0 || diagnostics.ToString().Length == 0)
+{
+    return 1;
+}
+
+return 0;
