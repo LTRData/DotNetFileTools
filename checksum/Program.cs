@@ -12,8 +12,11 @@ using LTRData.Extensions.Formatting;
 
 namespace checksum;
 
-public static class Program
+public static partial class Program
 {
+    private static readonly object OutputLock = new();
+    private static readonly object StandardInputLock = new();
+
     public static void Main(params string[] args)
     {
         try
@@ -36,6 +39,7 @@ public static class Program
     {
         var cmd = CommandLineParser.ParseCommandLine(cmdLine, StringComparer.OrdinalIgnoreCase);
 
+        var jobs = ParseJobs(cmd.TryGetValue("j", out var jobValues) ? jobValues : null);
         var alg = "md5";
         string? key = null;
         var search_option = SearchOption.TopDirectoryOnly;
@@ -44,6 +48,11 @@ public static class Program
 
         foreach (var arg in cmd)
         {
+            if (arg.Key.Equals("j", StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+
             if (arg.Key.Equals("x", StringComparison.OrdinalIgnoreCase))
             {
                 foreach (var asmfile in arg.Value)
@@ -100,7 +109,11 @@ public static class Program
                         files = ["-"];
                     }
 
-                    if (files.Length == 1)
+                    if (jobs is int maxJobs)
+                    {
+                        PrintFileJobs(alg, key, files, output_code, search_option, maxJobs);
+                    }
+                    else if (files.Length == 1)
                     {
                         PrintCheckSumForFiles(alg, key, files[0], output_code, search_option);
                     }
@@ -118,7 +131,7 @@ Copyright (c) 2012 - 2026, Olof Lagerkvist, LTR Data.
 http://ltr-data.se/opencode.html
 
 Syntax for calculating hash of file data:
-checksum [-x:assembly] [-s] [-a:algorithm] [-k:key] file1 [file2 ...]
+checksum [-x:assembly] [-s] [-j:N] [-a:algorithm] [-k:key] file1 [file2 ...]
 
 Syntax for calculating hash of UTF8 bytes of a string:
 checksum [-x:assembly] [-s] [-a:algorithm] [-k:key] -v:string
@@ -129,6 +142,8 @@ checksum [-x:assembly] -l
 -x      Specify name and path to assembly file to search for hash algorithms.
 
 -s      Search subdirectories for files to hash.
+
+-j:N    Limit concurrent file jobs to N. Use 1 for serial processing.
 
 -a      Specifies algorithm. Can be any .NET supported hashing algorithm, such
         as MD5, SHA1 or RIPEMD160.
@@ -217,56 +232,56 @@ checksum [-x:assembly] -l
         {
             if (string.IsNullOrEmpty(filename_pattern) || "-" == filename_pattern)
             {
-                PrintCheckSumForFile(provider, "-", output_code, hasher);
+                PrintCheckSumForFile(provider, "-", output_code, hasher, standardInput: true);
             }
             else
             {
-                var dir = Path.GetDirectoryName(filename_pattern);
+                var dir = GetPatternDirectory(filename_pattern);
                 var filepart = Path.GetFileName(filename_pattern);
-
-                if (string.IsNullOrEmpty(dir))
-                {
-                    dir = ".";
-                }
 
                 var found = false;
 
                 foreach (var file in Directory.GetFiles(dir, filepart, search_option))
                 {
-                    var filename = file;
                     found = true;
-                    if (filename.StartsWith(@".\", StringComparison.Ordinal))
-                    {
-                        filename = filename.Substring(2);
-                    }
-
-                    PrintCheckSumForFile(provider, filename, output_code, hasher);
+                    var filename = GetDisplayName(file);
+                    PrintCheckSumForFile(provider, filename, output_code, hasher, filename == "-");
                 }
 
                 if (!found)
                 {
-                    Console.Error.WriteLine($"File '{filename_pattern}' not found");
+                    WriteError($"File '{filename_pattern}' not found", color: false);
                 }
             }
         }
         catch (Exception ex)
         {
-            Console.ForegroundColor = ConsoleColor.Red;
-            Console.Error.WriteLine($"{filename_pattern}: {ex.Message}");
-            Console.ResetColor();
+            WriteError($"{filename_pattern}: {ex.Message}");
         }
     }
 
     public static void PrintCheckSumForFile(string alg, string? key, string filename, bool output_code)
     {
         using var provider = new HashProvider(alg, key);
-        PrintCheckSumForFile(provider, filename, output_code, new FileHasher());
+        PrintCheckSumForFile(provider, filename, output_code, new FileHasher(), filename == "-");
     }
 
-    private static void PrintCheckSumForFile(HashProvider provider, string filename, bool output_code, FileHasher hasher)
+    private static void PrintCheckSumForFile(HashProvider provider, string filename, bool output_code,
+        FileHasher hasher, bool standardInput, bool continueOnProviderError = false)
     {
-        using var algorithm = provider.Create();
-        var error = provider.Configure(algorithm);
+        HashAlgorithm? configured;
+        string? error;
+        try
+        {
+            configured = provider.CreateConfigured(out error);
+        }
+        catch (Exception ex) when (continueOnProviderError)
+        {
+            WriteError($"Error configuring hash for '{filename}': {ex.Message}");
+            return;
+        }
+
+        using var algorithm = configured;
         if (error is not null)
         {
             Console.WriteLine(error);
@@ -277,13 +292,11 @@ checksum [-x:assembly] -l
 
         try
         {
-            hash = filename == "-" ? HashStandardInput(algorithm!) : hasher.HashFile(filename, algorithm!);
+            hash = standardInput ? HashStandardInput(algorithm!) : hasher.HashFile(filename, algorithm!);
         }
         catch (Exception ex)
         {
-            Console.ForegroundColor = ConsoleColor.Red;
-            Console.Error.WriteLine($"Error opening or reading file '{filename}': {ex.Message}");
-            Console.ResetColor();
+            WriteError($"Error opening or reading file '{filename}': {ex.Message}");
             return;
         }
 
@@ -293,15 +306,17 @@ checksum [-x:assembly] -l
 
     private static byte[] HashStandardInput(HashAlgorithm algorithm)
     {
-        using var stream = Console.OpenStandardInput(algorithm.HashSize * 8192);
-        return algorithm.ComputeHash(stream);
+        lock (StandardInputLock)
+        {
+            using var stream = Console.OpenStandardInput(algorithm.HashSize * 8192);
+            return algorithm.ComputeHash(stream);
+        }
     }
 
     public static void PrintCheckSumForData(string alg, string? key, bool output_code, byte[] data)
     {
         using var provider = new HashProvider(alg, key);
-        using var algorithm = provider.Create();
-        var error = provider.Configure(algorithm);
+        using var algorithm = provider.CreateConfigured(out var error);
         if (error is not null)
         {
             Console.WriteLine(error);
@@ -335,6 +350,9 @@ checksum [-x:assembly] -l
             sb.Append(" *").Append(filename);
         }
 
-        Console.WriteLine(sb.ToString());
+        lock (OutputLock)
+        {
+            Console.WriteLine(sb.ToString());
+        }
     }
 }

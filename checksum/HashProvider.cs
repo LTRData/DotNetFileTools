@@ -89,7 +89,22 @@ internal sealed class HashProvider(string name, string? key) : IDisposable
         return true;
     }
 
-    internal string? Configure(HashAlgorithm? algorithm)
+    internal HashAlgorithm? CreateConfigured(out string? error)
+    {
+        var algorithm = Create();
+        try
+        {
+            error = Configure(algorithm);
+            return algorithm;
+        }
+        catch
+        {
+            algorithm?.Dispose();
+            throw;
+        }
+    }
+
+    private string? Configure(HashAlgorithm? algorithm)
     {
         if (algorithm is null)
         {
