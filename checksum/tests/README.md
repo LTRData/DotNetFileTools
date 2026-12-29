@@ -55,6 +55,21 @@ Baseline subprocess tests captured empty argv with no output, stdin with `-`,
 the exact legacy string and code output, key diagnostics, recursive discovery,
 and missing-match diagnostics.
 
+On Windows, run the pipe tests with PowerShell 7 and an absolute executable
+or assembly path.
+
+```powershell
+pwsh -File checksum/tests/verification-closed-output.ps1 dotnet C:\path\checksum.dll
+pwsh -File checksum/tests/verification-windows-pipes.ps1 dotnet C:\path\checksum.dll
+pwsh -File checksum/tests/verification-windows-pipes.ps1 -Executable C:\path\checksum.exe
+```
+
+The Windows probe passes synchronous and overlapped named-pipe handles to the
+child at process creation. It checks full output after backpressure and exit
+code 2 when stdout or stderr is closed, including closing stdout during a
+write. One overlapped case disables the file object's completion event to
+exercise waiting on the individual write.
+
 ## Performance
 
 ```bash

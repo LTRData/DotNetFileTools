@@ -3,6 +3,7 @@ using System.ComponentModel;
 using System.IO;
 using System.Runtime.InteropServices;
 using System.Text;
+using System.Threading;
 
 namespace checksum;
 
@@ -12,8 +13,12 @@ namespace checksum;
 internal sealed class VerificationOutput(TextWriter console, int descriptor, bool windows, IntPtr handle) : TextWriter
 {
     private const int Interrupted = 4;
+    private const int IoPending = 997;
+    private const uint FileTypePipe = 3;
     private const int StdOutputHandle = -11;
     private const int StdErrorHandle = -12;
+
+    private readonly bool windowsPipe = windows && GetFileType(handle) == FileTypePipe;
 
     public override Encoding Encoding => console.Encoding;
 
@@ -59,7 +64,38 @@ internal sealed class VerificationOutput(TextWriter console, int descriptor, boo
 
     private int WriteWindows(IntPtr address, int length)
     {
+        if (windowsPipe)
+        {
+            return WriteWindowsPipe(address, length);
+        }
+
         if (!WriteFile(handle, address, length, out var written, IntPtr.Zero))
+        {
+            throw new IOException(new Win32Exception(Marshal.GetLastWin32Error()).Message);
+        }
+
+        return written;
+    }
+
+    private int WriteWindowsPipe(IntPtr address, int length)
+    {
+        using var completed = new EventWaitHandle(false, EventResetMode.ManualReset);
+        // Flag the event so this write cannot post to an inherited handle's completion port.
+        var overlapped = new NativeOverlapped
+        {
+            EventHandle = IntPtr.Add(completed.SafeWaitHandle.DangerousGetHandle(), 1)
+        };
+
+        if (!WriteFile(handle, address, length, out _, ref overlapped))
+        {
+            var error = Marshal.GetLastWin32Error();
+            if (error != IoPending)
+            {
+                throw new IOException(new Win32Exception(error).Message);
+            }
+        }
+
+        if (!GetOverlappedResult(handle, ref overlapped, out var written, true))
         {
             throw new IOException(new Win32Exception(Marshal.GetLastWin32Error()).Message);
         }
@@ -98,7 +134,18 @@ internal sealed class VerificationOutput(TextWriter console, int descriptor, boo
     [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool GetConsoleMode(IntPtr handle, out uint mode);
 
+    [DllImport("kernel32.dll")]
+    private static extern uint GetFileType(IntPtr handle);
+
     [DllImport("kernel32.dll", SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool WriteFile(IntPtr handle, IntPtr buffer, int length, out int written, IntPtr overlapped);
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool WriteFile(IntPtr handle, IntPtr buffer, int length, out int written, ref NativeOverlapped overlapped);
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool GetOverlappedResult(IntPtr handle, ref NativeOverlapped overlapped, out int written, [MarshalAs(UnmanagedType.Bool)] bool wait);
 }
