@@ -32,6 +32,8 @@ jobs:
           New-Item -ItemType Directory -Force $env:LocalNuGetPath | Out-Null
           dotnet build checksum/checksum.csproj -c Release "-p:PackageOutputPath=$env:LocalNuGetPath"
       - name: Test redirected pipes
+        env:
+          DOTNET_ROLL_FORWARD: LatestPatch
         run: |
           $build = Join-Path $env:GITHUB_WORKSPACE 'Release'
           # Run the .NET Standard assembly on the .NET 10 runtime.
@@ -45,7 +47,13 @@ jobs:
                   & ./checksum/tests/verification-windows-pipes.ps1 -Executable $exe
               } else {
                   $assembly = Join-Path $build "$target/checksum.dll"
+                  # Record the runtime selected by the closed-pipe test process.
+                  $trace = Join-Path $env:RUNNER_TEMP "checksum-$target-host.log"
+                  $env:DOTNET_HOST_TRACE = '1'
+                  $env:DOTNET_HOST_TRACEFILE = $trace
                   & ./checksum/tests/verification-closed-output.ps1 -Executable dotnet -ToolArguments @($assembly)
+                  Remove-Item Env:DOTNET_HOST_TRACE, Env:DOTNET_HOST_TRACEFILE
+                  Select-String -LiteralPath $trace -SimpleMatch 'Chose FX version' | ForEach-Object { Write-Output $_.Line }
                   & ./checksum/tests/verification-windows-pipes.ps1 -Executable dotnet -AssemblyPath $assembly
               }
           }
