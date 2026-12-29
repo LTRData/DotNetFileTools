@@ -28,5 +28,8 @@ diff -u expected actual
 rg -q 'Injected hash update failure' error
 if [[ ${2:-} != baseline ]]; then
     mono ./checksum.exe -x:ChunkProbe.dll -a:ChunkProbe -j:4 --verify:expected --quiet
+    cp "$test_dir/StreamProbe.cs.txt" StreamProbe.cs
+    mcs -out:StreamProbe.exe StreamProbe.cs
+    timeout 60 mono StreamProbe.exe ./checksum.exe
 fi
 echo 'Custom provider passed'
