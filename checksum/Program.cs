@@ -16,11 +16,13 @@ public static partial class Program
     private static readonly object OutputLock = new();
     private static readonly object StandardInputLock = new();
 
-    public static void Main(params string[] args)
+    public static void Main(params string[] args) => RunMain(args, processEntry: false);
+
+    internal static void RunMain(string[] args, bool processEntry)
     {
         try
         {
-            if (RunCommand(args, processEntry: true) is int status)
+            if (RunCommand(args, processEntry) is int status)
             {
                 Environment.ExitCode = status;
             }
@@ -120,6 +122,11 @@ public static partial class Program
                     else if (files.Length == 1)
                     {
                         PrintCheckSumForFiles(alg, key, files[0], output_code, search_option);
+                    }
+                    else if (FileJobs.IsMono)
+                    {
+                        FileJobs.Run(files, files.Length,
+                            (file, _) => PrintCheckSumForFiles(alg, key, file, output_code, search_option));
                     }
                     else
                     {
@@ -396,4 +403,9 @@ Paths are relative to the working directory. Exit codes: 0 OK, 1 file failure,
             Console.WriteLine(sb.ToString());
         }
     }
+}
+
+internal static class CommandLineEntryPoint
+{
+    private static void Main(string[] args) => Program.RunMain(args, processEntry: true);
 }
