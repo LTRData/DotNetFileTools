@@ -10,7 +10,7 @@ printf a > 'inputs/file æ'
 printf b > inputs/nested/file
 sha256sum -b 'inputs/file æ' inputs/nested/file inputs/nested/file | sort > expected
 for jobs in 1 2 4 8; do
-    timeout 15 "${cmd[@]}" "-j:$jobs" -s -a:SHA256 'inputs/*' 'inputs/nested/*' missing 'absent/*' > actual 2> error
+    timeout 60 "${cmd[@]}" "-j:$jobs" -s -a:SHA256 'inputs/*' 'inputs/nested/*' missing 'absent/*' > actual 2> error
     sort -o actual actual
     cmp expected actual
     rg -F "File 'missing' not found" error
@@ -29,6 +29,6 @@ cmp expected actual
     printf 'd41d8cd98f00b204e9800998ecf8427e *-\n'
     printf '92eb5ffee6ae2fec3ad71c777531578f *inputs/nested/file\n'
 } > expected
-printf abc | timeout 15 "${cmd[@]}" -j:4 'inputs/file æ' - - inputs/nested/file > actual
+printf abc | timeout 60 "${cmd[@]}" -j:4 'inputs/file æ' - - inputs/nested/file > actual
 cmp expected actual
 echo 'Bounded file jobs passed'

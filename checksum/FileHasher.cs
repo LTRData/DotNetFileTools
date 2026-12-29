@@ -17,7 +17,7 @@ internal sealed class FileHasher
     internal static FileStream OpenRead(string path) =>
         new(path, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete, 1, FileOptions.SequentialScan);
 
-    private byte[] HashStream(Stream stream, HashAlgorithm algorithm)
+    internal byte[] HashStream(Stream stream, HashAlgorithm algorithm)
     {
         var bytes = buffer ??= new byte[BufferSize];
         int bytesRead;

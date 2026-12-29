@@ -3,7 +3,6 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
-using System.Reflection;
 using System.Security.Cryptography;
 using System.Text;
 using System.Threading.Tasks;
@@ -21,7 +20,10 @@ public static partial class Program
     {
         try
         {
-            UnsafeMain(args);
+            if (RunCommand(args, processEntry: true) is int status)
+            {
+                Environment.ExitCode = status;
+            }
         }
         catch (Exception? ex)
         {
@@ -35,9 +37,15 @@ public static partial class Program
         }
     }
 
-    public static void UnsafeMain(params string[] cmdLine)
+    public static void UnsafeMain(params string[] cmdLine) => _ = RunCommand(cmdLine);
+
+    private static int? RunCommand(string[] cmdLine, bool processEntry = false)
     {
         var cmd = CommandLineParser.ParseCommandLine(cmdLine, StringComparer.OrdinalIgnoreCase);
+        if (cmd.ContainsKey("verify") || cmd.ContainsKey("quiet"))
+        {
+            return RunVerification(cmdLine, cmd, processEntry);
+        }
 
         var jobs = ParseJobs(cmd.TryGetValue("j", out var jobValues) ? jobValues : null);
         var alg = "md5";
@@ -55,11 +63,7 @@ public static partial class Program
 
             if (arg.Key.Equals("x", StringComparison.OrdinalIgnoreCase))
             {
-                foreach (var asmfile in arg.Value)
-                {
-                    var asmname = AssemblyName.GetAssemblyName(asmfile);
-                    Assembly.Load(asmname);
-                }
+                LoadHashAssemblies(arg.Value);
             }
             else if (arg.Key.Equals("l", StringComparison.OrdinalIgnoreCase))
             {
@@ -145,6 +149,11 @@ checksum [-x:assembly] -l
 
 -j:N    Limit concurrent file jobs to N. Use 1 for serial processing.
 
+Verify a UTF-8 checksum manifest (use - for stdin):
+checksum [-x:assembly] [-a:algorithm] [-k:key] [-j:N] --verify:manifest [--quiet]
+Paths are relative to the working directory. Exit codes: 0 OK, 1 file failure,
+2 invocation or manifest error. --quiet suppresses successful records.
+
 -a      Specifies algorithm. Can be any .NET supported hashing algorithm, such
         as MD5, SHA1 or RIPEMD160.
 
@@ -155,9 +164,11 @@ checksum [-x:assembly] -l
 -l      Lists available hash algorithms.
 ");
 
-                return;
+                return null;
             }
         }
+
+        return null;
     }
 
     public static void ListHashProviders()
