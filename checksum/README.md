@@ -27,7 +27,9 @@ and hash provider state.
 ## Optional algorithms
 
 Use `-l` to list providers available on the current runtime. The bundled
-opt-in providers use the following names and targets.
+opt-in providers use the following names and targets. CryptoConfig aliases
+and matching providers in loaded assemblies take precedence over the
+bundled providers.
 
 | Algorithm | `-a` value | Targets |
 | --- | --- | --- |

@@ -27,18 +27,14 @@ internal sealed class HashProvider(string name, string? key) : IDisposable
 
     internal HashAlgorithm? Create()
     {
-        // Keep CryptoConfig aliases ahead of built-ins and reflection, including aliases registered during an operation.
+        // Keep CryptoConfig aliases first, including aliases registered during an operation.
         var algorithm = HashAlgorithm.Create(name);
         if (algorithm is not null)
         {
             return algorithm;
         }
 
-        if (OptionalProviders.TryGetValue(name, out var factory))
-        {
-            return factory();
-        }
-
+        _ = OptionalProviders.TryGetValue(name, out var factory);
         Type? providerType;
         lock (discoveryLock)
         {
@@ -49,18 +45,19 @@ internal sealed class HashProvider(string name, string? key) : IDisposable
             }
             else
             {
-                cachedAssemblies = null;
-                cachedType = null;
-                providerType = FindType(assemblies);
+                providerType = FindType(assemblies, out var canCache);
+                cachedType = providerType;
+                // Cache a built-in fallback, but keep searching for names that have no provider.
+                cachedAssemblies = canCache && (providerType is not null || factory is not null) ? assemblies : null;
             }
         }
 
-        return providerType is null ? null : (HashAlgorithm?)Activator.CreateInstance(providerType);
+        return providerType is null ? factory?.Invoke() : (HashAlgorithm?)Activator.CreateInstance(providerType);
     }
 
-    private Type? FindType(Assembly[] assemblies)
+    private Type? FindType(Assembly[] assemblies, out bool canCache)
     {
-        var canCache = true;
+        canCache = true;
         foreach (var assembly in assemblies)
         {
             canCache &= !assembly.IsDynamic;
@@ -75,12 +72,6 @@ internal sealed class HashProvider(string name, string? key) : IDisposable
                         || type.Name.Equals($"{name}Managed", StringComparison.OrdinalIgnoreCase)
                         || type.Name.Equals($"{name}Cng", StringComparison.OrdinalIgnoreCase)))
                 {
-                    if (canCache)
-                    {
-                        cachedType = type;
-                        cachedAssemblies = assemblies;
-                    }
-
                     return type;
                 }
             }
