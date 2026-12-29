@@ -292,27 +292,43 @@ Paths are relative to the working directory. Exit codes: 0 OK, 1 file failure,
             return;
         }
 
-        using var algorithm = configured;
-        if (error is not null)
-        {
-            Console.WriteLine(error);
-            return;
-        }
-
-        byte[] hash;
-
         try
         {
-            hash = standardInput ? HashStandardInput(algorithm!) : hasher.HashFile(filename, algorithm!);
+            if (error is not null)
+            {
+                lock (OutputLock)
+                {
+                    Console.WriteLine(error);
+                }
+
+                return;
+            }
+
+            byte[] hash;
+
+            try
+            {
+                hash = standardInput ? HashStandardInput(configured!) : hasher.HashFile(filename, configured!);
+            }
+            catch (Exception ex)
+            {
+                WriteError($"Error opening or reading file '{filename}': {ex.Message}");
+                return;
+            }
+
+            PrintChecksum(hash, filename, output_code);
         }
-        catch (Exception ex)
+        finally
         {
-            WriteError($"Error opening or reading file '{filename}': {ex.Message}");
-            return;
+            try
+            {
+                configured?.Dispose();
+            }
+            catch (Exception ex) when (continueOnProviderError)
+            {
+                WriteError($"Error disposing hash for '{filename}': {ex.Message}");
+            }
         }
-
-        PrintChecksum(hash, filename, output_code);
-
     }
 
     private static byte[] HashStandardInput(HashAlgorithm algorithm)

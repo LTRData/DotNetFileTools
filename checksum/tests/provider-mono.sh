@@ -31,5 +31,15 @@ if [[ ${2:-} != baseline ]]; then
     cp "$test_dir/StreamProbe.cs.txt" StreamProbe.cs
     mcs -out:StreamProbe.exe StreamProbe.cs
     timeout 60 mono StreamProbe.exe ./checksum.exe
+    printf "?" > samples/dispose
+    printf "3f *samples/dispose\n26 *samples/small\n" > expected
+    timeout 60 mono ./checksum.exe -x:ChunkProbe.dll -a:ChunkProbe -j:1 samples/dispose samples/small > actual 2> error
+    diff -u expected actual
+    rg -q "Injected provider disposal failure" error
+    status=0
+    timeout 60 mono ./checksum.exe -x:ChunkProbe.dll -a:ChunkProbe -j:1 --verify:expected > actual 2> error || status=$?
+    test "$status" -eq 1
+    rg -q "^samples/dispose: ERROR .*Injected provider disposal failure" actual
+    rg -qx "samples/small: OK" actual
 fi
 echo 'Custom provider passed'

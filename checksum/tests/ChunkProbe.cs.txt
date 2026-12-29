@@ -5,6 +5,7 @@ public sealed class ChunkProbeManaged : HashAlgorithm
 {
     private byte sum;
     private bool started;
+    private bool failOnDispose;
 
     public ChunkProbeManaged()
     {
@@ -24,6 +25,7 @@ public sealed class ChunkProbeManaged : HashAlgorithm
             throw new InvalidOperationException("Injected hash update failure.");
         }
 
+        failOnDispose |= !started && count != 0 && input[offset] == '?';
         started |= count != 0;
         for (var index = offset; index < offset + count; index++)
         {
@@ -32,4 +34,13 @@ public sealed class ChunkProbeManaged : HashAlgorithm
     }
 
     protected override byte[] HashFinal() => new[] { sum };
+
+    protected override void Dispose(bool disposing)
+    {
+        base.Dispose(disposing);
+        if (disposing && failOnDispose)
+        {
+            throw new InvalidOperationException("Injected provider disposal failure.");
+        }
+    }
 }
