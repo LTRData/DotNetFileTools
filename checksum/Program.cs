@@ -204,58 +204,20 @@ checksum [-x:assembly] -l
 
     public static HashAlgorithm? CreateHashProvider(string alg)
     {
-        var algorithm = HashAlgorithm.Create(alg);
-
-        if (algorithm is not null)
-        {
-            return algorithm;
-        }
-
-        Type? algType = null;
-
-        foreach (var assembly in AppDomain.CurrentDomain.GetAssemblies())
-        {
-            foreach (var type in assembly.GetTypes())
-            {
-                if (type.IsClass
-                    && !type.IsAbstract
-                    && typeof(HashAlgorithm).IsAssignableFrom(type)
-                    && type.GetConstructor(System.Type.EmptyTypes) is not null
-                    && (type.Name.Equals(alg, StringComparison.OrdinalIgnoreCase)
-                    || type.Name.Equals($"{alg}CryptoServiceProvider", StringComparison.OrdinalIgnoreCase)
-                    || type.Name.Equals($"{alg}Managed", StringComparison.OrdinalIgnoreCase)
-                    || type.Name.Equals($"{alg}Cng", StringComparison.OrdinalIgnoreCase)))
-                {
-                    algType = type;
-                    break;
-                }
-            }
-
-            if (algType is not null)
-            {
-                break;
-            }
-        }
-
-        if (algType is null)
-        {
-            return null;
-        }
-
-        algorithm = (HashAlgorithm?)Activator.CreateInstance(algType);
-
-        return algorithm;
+        using var provider = new HashProvider(alg, null);
+        return provider.Create();
     }
 
     public static void PrintCheckSumForFiles(string alg, string? key, string filename_pattern, bool output_code, SearchOption search_option)
     {
+        using var provider = new HashProvider(alg, key);
         var hasher = new FileHasher();
 
         try
         {
             if (string.IsNullOrEmpty(filename_pattern) || "-" == filename_pattern)
             {
-                PrintCheckSumForFile(alg, key, "-", output_code, hasher);
+                PrintCheckSumForFile(provider, "-", output_code, hasher);
             }
             else
             {
@@ -278,7 +240,7 @@ checksum [-x:assembly] -l
                         filename = filename.Substring(2);
                     }
 
-                    PrintCheckSumForFile(alg, key, filename, output_code, hasher);
+                    PrintCheckSumForFile(provider, filename, output_code, hasher);
                 }
 
                 if (!found)
@@ -295,32 +257,19 @@ checksum [-x:assembly] -l
         }
     }
 
-    public static void PrintCheckSumForFile(string alg, string? key, string filename, bool output_code) =>
-        PrintCheckSumForFile(alg, key, filename, output_code, new FileHasher());
-
-    private static void PrintCheckSumForFile(string alg, string? key, string filename, bool output_code, FileHasher hasher)
+    public static void PrintCheckSumForFile(string alg, string? key, string filename, bool output_code)
     {
-        using var algorithm = CreateHashProvider(alg);
+        using var provider = new HashProvider(alg, key);
+        PrintCheckSumForFile(provider, filename, output_code, new FileHasher());
+    }
 
-        if (algorithm is null)
+    private static void PrintCheckSumForFile(HashProvider provider, string filename, bool output_code, FileHasher hasher)
+    {
+        using var algorithm = provider.Create();
+        var error = provider.Configure(algorithm);
+        if (error is not null)
         {
-            Console.WriteLine($"Hash algorithm '{alg}' not supported.");
-            return;
-        }
-
-        if (algorithm is KeyedHashAlgorithm keyedAlgorithm)
-        {
-            if (string.IsNullOrEmpty(key))
-            {
-                Console.WriteLine($"Hash algorithm '{alg}' requires key.");
-                return;
-            }
-            
-            keyedAlgorithm.Key = Encoding.UTF8.GetBytes(key);
-        }
-        else if (!string.IsNullOrEmpty(key))
-        {
-            Console.WriteLine($"Hash algorithm '{alg}' does not support keyed hashing.");
+            Console.WriteLine(error);
             return;
         }
 
@@ -328,7 +277,7 @@ checksum [-x:assembly] -l
 
         try
         {
-            hash = filename == "-" ? HashStandardInput(algorithm) : hasher.HashFile(filename, algorithm);
+            hash = filename == "-" ? HashStandardInput(algorithm!) : hasher.HashFile(filename, algorithm!);
         }
         catch (Exception ex)
         {
@@ -350,36 +299,16 @@ checksum [-x:assembly] -l
 
     public static void PrintCheckSumForData(string alg, string? key, bool output_code, byte[] data)
     {
-        using var algorithm = CreateHashProvider(alg);
-
-        if (algorithm is null)
+        using var provider = new HashProvider(alg, key);
+        using var algorithm = provider.Create();
+        var error = provider.Configure(algorithm);
+        if (error is not null)
         {
-            Console.WriteLine($"Hash algorithm '{alg}' not supported.");
+            Console.WriteLine(error);
             return;
         }
 
-        if (algorithm is KeyedHashAlgorithm keyedAlgorithm)
-        {
-            if (string.IsNullOrEmpty(key))
-            {
-                Console.WriteLine($"Hash algorithm '{alg}' requires key.");
-                return;
-            }
-
-            keyedAlgorithm.Key = Encoding.UTF8.GetBytes(key);
-        }
-        else if (!string.IsNullOrEmpty(key))
-        {
-            Console.WriteLine($"Hash algorithm '{alg}' does not support keyed hashing.");
-            return;
-        }
-
-        var buffersize = algorithm.HashSize * 8192;
-
-        byte[] hash;
-
-        hash = algorithm.ComputeHash(data);
-
+        var hash = algorithm!.ComputeHash(data);
         PrintChecksum(hash, "", output_code);
     }
 
