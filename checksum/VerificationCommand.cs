@@ -76,7 +76,15 @@ public static partial class Program
         }
         catch (Exception ex)
         {
-            Console.Error.WriteLine(ManifestVerifier.EscapeDisplay(ex.Message));
+            try
+            {
+                Console.Error.WriteLine(ManifestVerifier.EscapeDisplay(ex.Message));
+            }
+            catch (Exception)
+            {
+                // There may be no writable diagnostic stream left. Preserve the verification status.
+            }
+
             return 2;
         }
     }

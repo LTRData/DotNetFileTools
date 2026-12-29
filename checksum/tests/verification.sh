@@ -105,6 +105,9 @@ if [[ -c /dev/full ]]; then
     status=0
     timeout 60 "${cmd[@]}" -a:SHA256 --verify:manifests/generated >/dev/full 2>error || status=$?
     test "$status" -eq 2
+    status=0
+    timeout 60 "${cmd[@]}" -a:SHA256 --verify:manifests/generated >actual 2>/dev/full || status=$?
+    test "$status" -eq 2
 fi
 status=0
 timeout 60 "${cmd[@]}" -a:SHA256 --verify:manifests/many 2>error | head -n 0 || status=$?
